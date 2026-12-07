@@ -1,6 +1,7 @@
 const URL_OPTIONS = new URLSearchParams(location.search);
 const RING_RAD = .035; // Small-angle approximation to the period 35-mil reference.
-const SIDE_NAME = {'1':'BORESTE 090°','-1':'BOMBORDO 270°'};
+const SIDE_NAME = {'1':'BORESTE 090°','-1':'BOMBORDO 270°',0:'CAUDA CHEYENNE 180°'};
+const HEAT_LABEL = {'1':'CALOR BOR.','-1':'CALOR BOM.',0:'CALOR CAUDA'};
 const smooth = t => t*t*(3-2*t);
 
 class Game {
@@ -280,39 +281,40 @@ class Game {
 
   camera(root) {
     const m=this.mission, cabin=this.cabin;
-    const gunFor=side=>{
-      const g=m.guns[side];
-      return cabin.gun(cabin.get(side),g.yaw,g.pitch,g.recoil);
-    };
-    const gun=gunFor(m.side);
-    const viewpoint=(side,command,g) => {
-      const s=cabin.get(side), z=V7_CABIN.waistOrigin-s.base.translation[2];
+    const viewpoint=(side,command) => {
+      const g=m.guns[side], sight=cabin.sightLine(side,g.yaw,g.pitch);
+      const yaw=Math.atan2(sight.forward[0],sight.forward[2]);
+      const pitch=Math.asin(sight.forward[1]);
+      if (side===0) return {sight,eye:sight.eye,yaw,pitch,glance:0};
       // Above the pintle stop the gun stays put and the gunner looks along the skin.
       const glance=smooth(clamp((Math.abs(command[0])-GUN_LIMIT)/(CROSS_LIMIT-GUN_LIMIT),0,1));
-      const baseYaw=Math.atan2(g.direction[0],g.direction[2]);
-      const basePitch=Math.asin(g.direction[1]);
+      const s=cabin.get(side), z=V7_CABIN.waistOrigin-s.base.translation[2];
       const aft=command[0]*side>0;
-      const maxEye=s.base.translation[0]+side*.56;
-      const x=lerp(-side*.51,maxEye,glance);
-      return {eye:[x,.255,z+side*.015],
-        yaw:baseYaw+Math.sign(command[0])*glance*radians(aft?72:64),
-        pitch:lerp(basePitch,clamp(command[1]+(aft?.13:0),-.42,.50),glance)};
+      const outside=[s.base.translation[0]+side*.56,.255,z+side*.015];
+      return {sight,eye:V.mix(sight.eye,outside,glance),glance,
+        yaw:yaw+Math.sign(command[0])*glance*radians(aft?72:64),
+        pitch:lerp(pitch,clamp(command[1]+(aft?.13:0),-.42,.50),glance)};
     };
-    const active=viewpoint(m.side,m.viewCommand,gun);
+    const active=viewpoint(m.side,m.viewCommand);
+    const {sight}=active;
     let eye=active.eye, forward=direction(active.yaw,active.pitch);
     if (m.cross) {
       const t=smooth(clamp(m.cross.elapsed/CROSS_TIME,0,1));
-      const from=viewpoint(m.cross.from,m.cross.command,gunFor(m.cross.from));
-      const to=viewpoint(m.cross.to,[0,0],gunFor(m.cross.to));
+      const from=viewpoint(m.cross.from,m.cross.command);
+      const to=viewpoint(m.cross.to,[0,0]);
       const turn=wrapAngle(to.yaw-from.yaw);
-      const walkTurn=turn<=0 ? turn : turn-2*Math.PI;
+      const viaTail=m.cross.from===0 || m.cross.to===0;
+      const walkTurn=viaTail || turn<=0 ? turn : turn-2*Math.PI;
       const pitch=lerp(from.pitch,to.pitch,t)-Math.sin(Math.PI*t)*.18;
       forward=direction(from.yaw+walkTurn*t,pitch);
       const progress=Math.sin(Math.PI*t);
-      eye=V.add(V.mix(from.eye,to.eye,t),[0,.10*progress,-.18*progress]);
+      eye=viaTail
+        ? [lerp(from.eye[0],to.eye[0],t)-lerp(from.eye[0],to.eye[0],t)*progress,
+           lerp(from.eye[1],to.eye[1],t)-.14*progress,lerp(from.eye[2],to.eye[2],t)]
+        : V.add(V.mix(from.eye,to.eye,t),[0,.10*progress,-.18*progress]);
     }
-    const aim=V.add(gun.muzzle,V.scale(gun.direction,90));
-    const flutter=m.shake, tick=m.time;
+    const aim=V.add(sight.eye,V.scale(sight.forward,90));
+    const flutter=m.shake*(m.cross?1:active.glance), tick=m.time;
     const jolt=[Math.sin(tick*78)*flutter*.038,Math.sin(tick*103)*flutter*.028,Math.sin(tick*83)*flutter*.017];
     const offset=V.sub(eye,jolt);
     return {eye:transform(root,offset),forward:transform(root,forward,0),up:transform(root,UP,0),
@@ -389,8 +391,8 @@ class Game {
     const headerWidth=Math.max(0,w-123);
     ctx.fillRect(12,12,headerWidth,44);
     ctx.fillStyle='#80ffac';
-    ctx.fillText((m.cross?'CRUZANDO CABINE':SIDE_NAME[m.side])+
-      (this.state==='demo'?' · DEMO IA':''),22,29);
+    ctx.fillText((m.cross?`INDO PARA ${SIDE_NAME[m.cross.to]}`:SIDE_NAME[m.side])+
+      (this.state==='demo'?' · DEMO IA':''),22,29,headerWidth-18);
     ctx.fillText(`ONDA ${m.wave} · ABATES ${m.kills}+${m.escortKills} · .50 ${m.ammo}`,22,48,headerWidth-18);
     const instrumentBottom=drawFlightInstruments(ctx,m,w);
     const statusY=w<590?instrumentBottom+16:72;
@@ -404,10 +406,10 @@ class Game {
     const compact=w<590, heatX=compact?15:w-192, heatY=compact?statusY+10:statusY+56;
     ctx.font='bold 10px monospace';
     ctx.textAlign='left';
-    for (const [i,side] of [1,-1].entries()) {
+    for (const [i,side] of GUN_POSTS.entries()) {
       const g=m.guns[side], y=heatY+i*18, barWidth=compact?62:80;
       ctx.fillStyle=(g.overheated || g.jam)?'#ff8349':g.heat>=.72?'#ffbc78':'#a7ffd0';
-      ctx.fillText(side>0?'CALOR BOR.':'CALOR BOM.',heatX,y);
+      ctx.fillText(HEAT_LABEL[side],heatX,y);
       const barX=heatX+65;
       ctx.fillRect(barX,y-7,g.heat*barWidth,6);
       ctx.strokeStyle=side===m.side?ctx.fillStyle:'#7d9384';
@@ -420,7 +422,7 @@ class Game {
       ctx.textAlign='left';
       ctx.fillStyle='#ffbc78';
       ctx.fillText(m.evasion.order.frontal?'FORMAÇÃO · CURVA EM DESCIDA':'FORMAÇÃO · GUINADA',18,
-        w<590?statusY+55:instrumentBottom+16);
+        w<590?statusY+72:instrumentBottom+16);
     }
 
     const p=project(this.renderer.vp,camera.reticle);
@@ -433,7 +435,7 @@ class Game {
     ctx.strokeStyle=lock?'#ffa451':'#b9ffd1';
     ctx.fillStyle=ctx.strokeStyle;
     ctx.lineWidth=1.15;
-    for (const rings of [1,2,3]) {
+    for (const rings of m.cross?[]:[1,2,3]) {
       const r=focal*Math.tan(rings*RING_RAD);
       ctx.setLineDash(rings===1?[]:[2.5,3]);
       ctx.beginPath(); ctx.arc(px,py,r,0,Math.PI*2); ctx.stroke();
@@ -445,13 +447,13 @@ class Game {
       }
       ctx.stroke();
     }
-    ctx.fillRect(px-1.5,py-1.5,3,3);
+    if (!m.cross) ctx.fillRect(px-1.5,py-1.5,3,3);
     ctx.font='10px monospace';
     const radius=focal*Math.tan(3*RING_RAD);
     const labelSide=px+radius+104 < w ? 1 : -1;
     ctx.textAlign=labelSide>0?'left':'right';
     const labelX=px+labelSide*(radius+6);
-    ctx.fillText('RADS',labelX,py+4);
+    if (!m.cross) ctx.fillText('RADS',labelX,py+4);
     if (!m.cross && w>=500) ctx.fillText('1 / 2 / 3',labelX,py+17);
     if (lock) {
       ctx.font='bold 13px monospace';

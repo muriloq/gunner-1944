@@ -160,7 +160,7 @@ CORE = r"""() => {
   brass.beginCross(false);
   for(let i=0;i<94;i++) brass.advanceGun(STEP,false);
   check(deck().length>0 && !otherStation.cases.length,'brass remains visible in the cabin during the crossing');
-  for(let i=94;i<222;i++) brass.advanceGun(STEP,false);
+  for(let i=94;i<CROSS_TIME/STEP;i++) brass.advanceGun(STEP,false);
   check(!deck().length,'spent cases eventually clear the cabin');
   brass.trigger(true);
   check(otherStation.cases.length===1 && deck().length===1,'port gun animates independently');
@@ -182,8 +182,8 @@ CORE = r"""() => {
   for(let i=0;i<130;i++) stepHeat();
   check(hot.warning===OVERHEAT_LOCK && hot.ammo===ammo && starboard.belt===belt &&
     alarms.length===1 && hot.time<hot.radioUntil,'held trigger stays locked without repeated alarms');
-  hot.beginCross();
-  for(let i=0;i<222;i++) stepHeat(false);
+  hot.beginCross(false,-1);
+  for(let i=0;i<CROSS_TIME/STEP;i++) stepHeat(false);
   check(hot.side===-1 && !hot.cross && starboard.overheated && port.heat===0,'independent station cooling');
   stepHeat();
   check(port.belt===1 && port.heat>0 && hot.ammo===ammo-1,'other station remains usable');
@@ -191,8 +191,8 @@ CORE = r"""() => {
   const cooledAfter=hot.time-heatAt;
   check(!starboard.overheated && starboard.heat<=HEAT_READY && cooledAfter>5.8 && cooledAfter<6.1,
     'thermal lock clears at the safe threshold');
-  hot.beginCross();
-  for(let i=0;i<222;i++) stepHeat(false);
+  hot.beginCross(false,1);
+  for(let i=0;i<CROSS_TIME/STEP;i++) stepHeat(false);
   stepHeat();
   check(starboard.belt===belt+1 && alarms.length===1,'cooled Browning fires again');
 
@@ -200,8 +200,8 @@ CORE = r"""() => {
   const jammed=new Mission(c,{...sounds,radioCall(text,options){jamAlarms.push({text,...options});}},777);
   const jamGun=jammed.guns[1], goodGun=jammed.guns[-1];
   const transfer=(fire)=>{
-    jammed.beginCross(fire);
-    for(let i=0;i<222;i++) jammed.advanceGun(STEP,false);
+    jammed.beginCross(fire,-jammed.side);
+    for(let i=0;i<CROSS_TIME/STEP;i++) jammed.advanceGun(STEP,false);
   };
   jammed.jamRandom=()=>.01;
   jammed.trigger(true);
@@ -231,7 +231,7 @@ CORE = r"""() => {
   jammed.beginCross(false);
   for(let i=0;i<110;i++) jammed.advanceGun(STEP,false);
   check(jamGun.jam==='return','the return must finish');
-  for(let i=110;i<222;i++) jammed.advanceGun(STEP,false);
+  for(let i=110;i<CROSS_TIME/STEP;i++) jammed.advanceGun(STEP,false);
   jammed.trigger(true);
   check(!jamGun.jam && jamGun.belt===2 && jammed.ammo===jamAmmo-2,'return to the affected post clears the jam');
   check(jamAlarms.length===1,'jam call plays once for the entire sequence');
@@ -240,7 +240,7 @@ CORE = r"""() => {
   aiJam.groups=[];
   aiJam.nextWave=1000;
   aiJam.guns[1].jam='release';
-  for(let i=0;i<660;i++) aiJam.tick(STEP,false,true);
+  for(let i=0;i<720;i++) aiJam.tick(STEP,false,true);
   check(!aiJam.guns[1].jam && aiJam.side===1,'demo performs the same release and return sequence');
 
   const incoming=new Mission(c,sounds,777);
@@ -253,10 +253,38 @@ CORE = r"""() => {
   setAim(switching,58,0);
   switching.tick(STEP,false,false);
   check(switching.cross,'58 degree command');
-  for(let i=1;i<221;i++){switching.advanceGun(STEP,false);switching.trigger(true);}
+  for(let i=1;i<CROSS_TIME/STEP-1;i++){switching.advanceGun(STEP,false);switching.trigger(true);}
   check(switching.cross && switching.side===-1 && switching.ammo===600,'crossing duration or lock');
   switching.advanceGun(STEP,false);
-  check(!switching.cross && close(222*STEP,CROSS_TIME),'1.85 second transfer');
+  check(!switching.cross && switching.side===-1,'two-second transfer');
+
+  const tail=new Mission(c,sounds,777);
+  tail.jamRandom=()=>1;
+  const behind=aircraft('behind','FW190',V.add(tail.player.pos,[0,0,-320]),0,tail.player.speed);
+  tail.groups=[{members:[behind]}];
+  tail.automaticPost(false);
+  check(tail.cross?.to===0,'enemy directly aft selects the Cheyenne');
+  for(let i=0;i<CROSS_TIME/STEP;i++) tail.advanceGun(STEP,false);
+  check(!tail.cross && tail.side===0,'transfer into the Cheyenne takes two seconds');
+  tail.trigger(true);
+  check(tail.ammo===598 && tail.bullets.length===2 && tail.bullets.every(b=>b.vel[2]<0) &&
+    V.length(V.sub(tail.bullets[0].pos,tail.bullets[1].pos))>.20,'separate aft-facing muzzles');
+  tail.groups=[];
+  tail.player.previous=V.sub(tail.player.pos,V.scale(tail.player.vel,STEP));
+  const start=tail.bullets[0].pos;
+  const launchSpeed=V.length(tail.bullets[0].vel);
+  for(let i=0;i<60;i++) tail.updateProjectiles(STEP);
+  check(tail.bullets.length===2 && V.length(tail.bullets[0].vel)<launchSpeed &&
+    tail.bullets[0].pos[1]<start[1] && V.length(V.sub(tail.bullets[0].pos,start))<launchSpeed*.5,
+    'rounds slow through the air and fall under gravity');
+  for (const side of [1,-1]) {
+    const flanker=aircraft('flank','BF109',V.add(tail.player.pos,[side*300,0,0]),0,tail.player.speed);
+    tail.groups=[{members:[flanker]}];
+    tail.time+=.5;
+    tail.automaticPost(false);
+    check(tail.cross?.to===side,'automatic traverse selects flank '+side);
+    for(let i=0;i<CROSS_TIME/STEP;i++) tail.advanceGun(STEP,false);
+  }
 
   const measuredFlight=[];
   for(const [key,p] of Object.entries(FLIGHT)) {
@@ -420,7 +448,7 @@ CORE = r"""() => {
   g.render();
   g.ctx.fillText=fill;
   check(hudText.includes('PONTOS 0'),'live score on HUD');
-  check(['AIR SPEED','MPH','339° T','1000 FT/MIN','RADS','1 / 2 / 3','CALOR BOR.','CALOR BOM.'].every(label=>hudText.includes(label)),
+  check(['AIR SPEED','MPH','339° T','1000 FT/MIN','RADS','1 / 2 / 3','CALOR BOR.','CALOR BOM.','CALOR CAUDA'].every(label=>hudText.includes(label)),
     'drawn dials, units and reticle scale');
   const mounted=r.opaque.filter(i=>i.mesh===c.rearSight);
   const posts=r.opaque.filter(i=>i.mesh===c.frontSight);
@@ -430,6 +458,25 @@ CORE = r"""() => {
   g.render();
   const moved=r.opaque.find(i=>i.mesh===c.rearSight);
   check(moved.matrix.some((v,j)=>v!==mounted[0].matrix[j]),'physical ring moves with gun');
+  const viewRoot=attitude(.23,-.04,.07,[1,2,3]);
+  for (const side of GUN_POSTS) {
+    m.side=side;
+    for (const [yaw,pitch,recoil] of [[0,0,0],[.17,-.18,.035],[-.20,.20,.017]]) {
+      Object.assign(m.guns[side],{yaw,pitch,recoil});
+      m.viewCommand=[yaw,pitch];
+      const camera=g.camera(viewRoot), barrel=c.gun(c.get(side),yaw,pitch,recoil);
+      const pose=side===0
+        ? c.tailSightPose(c.tail.map(station=>c.gun(station,yaw,pitch,recoil).mount))
+        : barrel.bore;
+      const sightPoints=side===0 ? [TAIL_REFLECTOR] : [WAIST_REAR_SIGHT,WAIST_FRONT_SIGHT];
+      const ray=point=>V.unit(V.sub(point,camera.eye));
+      const onAxis=point=>V.length(V.sub(ray(point),camera.forward))<1e-5;
+      check(onAxis(camera.reticle) && sightPoints.every(point=>onAxis(transform(viewRoot,transform(pose,point)))),
+        'eye, physical sight and virtual reticle share an axis '+side);
+      const muzzle=transform(viewRoot,barrel.muzzle);
+      check(V.dot(ray(muzzle),camera.up)<V.dot(camera.forward,camera.up),'barrel stays below the sight '+side);
+    }
+  }
   const horizon=document.createElement('canvas');
   horizon.width=horizon.height=100;
   const face=horizon.getContext('2d');
@@ -446,6 +493,14 @@ CORE = r"""() => {
   const summary=$('go-stats').innerText;
   check(summary.includes('PERDAS · ALA 1 · ESCOLTA 1') && summary.includes('ABATES +300 · ACERTOS +75') && summary.includes('PENALIDADES −300') &&
     summary.includes('PONTOS 75'),'score breakdown on mission over');
+  const far=aircraft('far','FW190',V.add(points.player.pos,[720,0,0]),0,135);
+  far.hp=2; far.spawnWave=1;
+  points.groups[0].members.push(far);
+  shot(far,'player',2);
+  check(far.hp>0 && far.hp<1 && points.kills===1 && points.hitPoints===125,
+    'two long-range hits still score while the fighter survives');
+  shot(far,'player');
+  check(far.hp===0 && points.kills===2,'additional long-range hit can down the fighter');
   g.hangar();
 
   return {models,measured,hits,measuredFlight,escort,tracerPixels:{orange,blue},

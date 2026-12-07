@@ -1,13 +1,28 @@
 const GUN_LIMIT = radians(20);
 const CROSS_LIMIT = radians(58);
-const CROSS_TIME = 1.85;
+const CROSS_TIME = 2;
 const SHOT_INTERVAL = .083;
 const BELT_FEED_TIME = .058;
 const CASE_LIFETIME = 1.2;
 const SHOT_SPEED = 780;
 const BARREL_LINE = [[0,.015,.14], [0,.015,-.95]]; // In the v7 inboard-offset node.
+const WAIST_REAR_SIGHT = [0,.19,.080];
+const WAIST_FRONT_SIGHT = [0,.19,-.873];
+const TAIL_REFLECTOR = [0,(.135+.212)/2,.15];
+const DOWNRANGE = [0,0,-1];
 const B17_ROOT = nativeToGame(V7_CABIN.waistOrigin);
 const AIRCRAFT_ROOT = nativeToGame(0);
+const GUN_POSTS = [1,-1,0];
+const POST_LIMITS = {
+  1:[GUN_LIMIT,GUN_LIMIT],
+  '-1':[GUN_LIMIT,GUN_LIMIT],
+  0:[radians(30),radians(25)]
+};
+const POST_HEADING = {1:Math.PI/2,'-1':-Math.PI/2,0:Math.PI};
+
+function postAngles(side,d) {
+  return [wrapAngle(Math.atan2(d[0],d[2])-POST_HEADING[side]),Math.atan2(d[1],Math.hypot(d[0],d[2]))];
+}
 
 function quaternionFromFrame(x,y,z) {
   const trace = x[0]+y[1]+z[2];
@@ -175,6 +190,7 @@ class WaistCabin {
     this.shell = renderer.generated(V7_CABIN.shell,[.56,.60,.55]);
     this.liner = renderer.generated(V7_CABIN.liner,[.33,.40,.28]);
     this.frames = renderer.generated(V7_CABIN.frames,[.44,.49,.36]);
+    this.tailFin = renderer.generated(V7_CABIN.tailFin,[.56,.60,.55]);
     this.details = createCabinDetails(renderer);
     this.emptyCase = emptyBrass(renderer);
     this.label = shape(renderer,[1,1,1,1],g => {
@@ -189,17 +205,18 @@ class WaistCabin {
         if (band%2===1 && ring%4===(band%4===1?1:3)) continue;
         g.quad(surface(ring,band),surface(ring+1,band),surface(ring+1,band+1),surface(ring,band+1));
       }
-      g.beam([0,.034,-.873],[0,.086,-.873],.018);
-      g.beam([-.021,.078,-.873],[.021,.078,-.873],.012);
+      const [x,y,z]=WAIST_FRONT_SIGHT;
+      g.beam([x,.035,z],[x,y-.007,z],.012);
+      g.cylinder([x,y,z-.004],[x,y,z+.004],.007,12);
       g.cylinder([0,.015,-.951],[0,.015,-.948],.020,16);
     });
     this.rearSight = shape(renderer,[.15,.17,.17,1],g => {
-      const point = (segment,radius,z) => {
+      const point = (segment,radius,depth) => {
         const a=segment/36*Math.PI*2;
-        return [Math.cos(a)*radius,.19+Math.sin(a)*radius,z];
+        return V.add(WAIST_REAR_SIGHT,[Math.cos(a)*radius,Math.sin(a)*radius,depth]);
       };
       for (let i=0;i<36;i++) {
-        const z=.078, depth=.004;
+        const z=-.002, depth=.004;
         const a=point(i,.027,z), b=point(i+1,.027,z);
         const c=point(i+1,.023,z), d=point(i,.023,z);
         g.quad(a,b,c,d);
@@ -217,7 +234,9 @@ class WaistCabin {
     const exteriorParts = this.exterior.items.filter(({name,i,mesh}) =>
       this.showExterior(name) && this.exterior.rest.visible[i] && !name.startsWith('Exterior_prop_') && mesh.count)
       .map(({name,i,mesh}) => ({name,positions:mesh.positions,matrix:multiply(B17_ROOT,this.exterior.rest.world[i])}));
-    this.structure = new TriangleCollider([...exteriorParts,{name:'Exterior_fuselage',positions:this.shell.positions,matrix:B17_ROOT}]);
+    this.structure = new TriangleCollider([...exteriorParts,
+      {name:'Exterior_fuselage',positions:this.shell.positions,matrix:B17_ROOT},
+      {name:'Exterior_fin',positions:this.tailFin.positions,matrix:B17_ROOT}]);
     const {nodes,extras} = this.interior.doc;
     this.stations = V7_CABIN.stations.map(info => {
       const name = info.side > 0 ? 'Waist_starboard' : 'Waist_port';
@@ -226,6 +245,28 @@ class WaistCabin {
       const base = {...nodes[rig.base],translation:info.base};
       return {...info,name,rig,base,toGame:multiply(B17_ROOT,trs(base)),offset:child('_inboard_offset'),
         flash:child('_flash'), support:child('_sill_support'), collar:child('_window_collar')};
+    });
+    this.tail = ['Tail_left','Tail_right'].map(name => {
+      const base = nodes.find(n=>n.name===name);
+      const child = suffix => nodes.findIndex(n=>n.name===name+suffix);
+      return {side:0,base,toGame:multiply(B17_ROOT,trs(base)),offset:child('_inboard_offset'),
+        traverse:child('_traverse'),elevation:child('_elevation'),flash:child('_flash')};
+    });
+    this.tailBarrel = shape(renderer,[.145,.15,.15,1],g=>
+      g.cylinder([0,.015,-.65],[0,.015,-.95],.015,12));
+    this.tailSight = shape(renderer,[.18,.19,.18,1],g => {
+      g.beam([-.12,-.06,.15],[.12,-.06,.15],.024);
+      g.beam([0,-.06,.15],[0,.125,.15],.025);
+      g.beam([-.058,.125,.15],[.058,.125,.15],.024);
+      for (const x of [-.058,.058]) g.beam([x,.125,.15],[x,.213,.15],.012);
+    });
+    this.tailGlass = shape(renderer,[.42,.65,.63,.25],g=>
+      g.quad([-.052,.135,.15],[.052,.135,.15],[.052,.212,.15],[-.052,.212,.15]));
+    this.tailFrame = shape(renderer,[.33,.36,.29,1],g => {
+      const arch=[[-.33,.43,-7.07],[-.33,.72,-7.07],[-.23,.88,-7.01],
+        [.23,.88,-7.01],[.33,.72,-7.07],[.33,.43,-7.07]];
+      for (let i=1;i<arch.length;i++) g.beam(arch[i-1],arch[i],.035,.045);
+      g.beam(arch[0],arch.at(-1),.055,.065);
     });
     this.supports = this.stations.map(s => shape(renderer,[.32,.35,.27,1],g => {
       const x = s.side*Math.abs(s.base.translation[0]), z = V7_CABIN.waistOrigin-s.base.translation[2];
@@ -239,7 +280,8 @@ class WaistCabin {
   }
 
   showExterior(name) {
-    return !name.startsWith('ExteriorGun_') && name !== 'Exterior_fuselage' && !name.startsWith('Exterior_Waist_');
+    return !name.startsWith('ExteriorGun_') && name !== 'Exterior_fuselage' &&
+      name !== 'Exterior_fin' && !name.startsWith('Exterior_Waist_');
   }
 
   showInterior(name) {
@@ -249,19 +291,44 @@ class WaistCabin {
       !name.startsWith('Bulkhead_doorframe_5.55');
   }
 
-  get(side) { return this.stations[side > 0 ? 0 : 1]; }
+  get(side) { return side===0 ? this.tail[0] : this.stations[side > 0 ? 0 : 1]; }
+
+  gunsAt(side) { return side===0 ? this.tail : [this.get(side)]; }
+
+  tailSightPose([left,right]) {
+    const pose=left.slice();
+    for (let i=12;i<15;i++) pose[i]=(left[i]+right[i])*.5;
+    return pose;
+  }
+
+  sightLine(side,yaw,pitch) {
+    const mounts=this.gunsAt(side).map(station=>this.gun(station,yaw,pitch).mount);
+    const pose=side===0 ? this.tailSightPose(mounts) : mounts[0];
+    const reference=side===0 ? TAIL_REFLECTOR : WAIST_REAR_SIGHT;
+    const distance=side===0 ? .33 : .74;
+    const localForward=side===0 ? DOWNRANGE : V.unit(V.sub(WAIST_FRONT_SIGHT,WAIST_REAR_SIGHT));
+    return {
+      eye:transform(pose,V.sub(reference,V.scale(localForward,distance))),
+      forward:transform(pose,localForward,0)
+    };
+  }
 
   gun(s, yaw, pitch, recoil = 0) {
     // Relative yaw follows screen right at either window. The GLB pitch axis points downrange.
     const ry = quaternion(UP,-yaw), rp = quaternion([1,0,0],pitch);
     const rotation = multiply(trs({rotation:ry}),trs({rotation:rp}));
     const offset = this.interior.doc.nodes[s.offset].translation;
-    const bore = multiply(multiply(s.toGame,rotation),trs({translation:V.add(offset,[0,0,recoil])}));
+    const mount = multiply(multiply(s.toGame,rotation),trs({translation:offset}));
+    const bore = recoil ? multiply(mount,trs({translation:[0,0,recoil]})) : mount;
     const [origin,muzzle] = BARREL_LINE.map(p => transform(bore,p));
-    return {ry,rp,rotation,bore,origin,muzzle,direction:V.unit(V.sub(muzzle,origin))};
+    return {ry,rp,rotation,mount,bore,origin,muzzle,direction:V.unit(V.sub(muzzle,origin)),side:s.side};
   }
 
   blocked(gun) {
+    if (gun.side===0) {
+      // The barrels already occupy the opening in the fairing.
+      return this.structure.hit(gun.muzzle,V.add(gun.muzzle,V.scale(gun.direction,1.32)));
+    }
     // Begin behind the muzzle: a tip already outside cannot bypass the sill.
     return this.windowCollider.hit(gun.origin,V.add(gun.origin,V.scale(gun.direction,1.32)));
   }
@@ -272,6 +339,8 @@ class WaistCabin {
     r.queue(this.shell,native,5);
     r.queue(this.liner,native);
     r.queue(this.frames,native);
+    r.queue(this.tailFin,native,5);
+    r.queue(this.tailFrame,root);
     this.details.forEach(mesh => r.queue(mesh,root));
     this.supports.forEach(mesh => r.queue(mesh,root));
     const pose = nodes.map(n => ({...n}));
@@ -295,6 +364,19 @@ class WaistCabin {
       r.queue(this.rearSight,bore);
       r.queue(this.label,multiply(root,toGame));
     }
+    const aft=state[0];
+    const tailMounts=this.tail.map(station=>{
+      const gun=this.gun(station,aft.yaw,aft.pitch,aft.recoil);
+      pose[station.traverse].rotation=gun.ry;
+      pose[station.elevation].rotation=gun.rp;
+      pose[station.offset].translation=[0,0,aft.recoil];
+      pose[station.flash].scale=aft.flash>0?[1,1,1]:[0,0,0];
+      r.queue(this.tailBarrel,multiply(root,gun.bore));
+      return gun.mount;
+    });
+    const sight=this.tailSightPose(tailMounts);
+    r.queue(this.tailSight,multiply(root,sight));
+    r.queue(this.tailGlass,multiply(root,sight));
     r.queueModel(this.interior,native,null,{filter:name => this.showInterior(name),pose});
   }
 }

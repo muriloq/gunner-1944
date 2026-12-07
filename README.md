@@ -6,11 +6,11 @@ Abra [index.html](index.html) diretamente no navegador para jogar offline. O arq
 |---|---|
 | Mirar | Mouse com ou sem Pointer Lock, WASD, setas, arrasto no toque, analógico esquerdo |
 | Disparar | Clique, Espaço, botão de toque, RT ou LT |
-| Trocar de posto | Q, botão de toque, A/B/X/Y ou comando horizontal de 58° |
+| Trocar de posto | Automaticamente conforme a aproximação dos caças. Q, botão de toque, A/B/X/Y ou comando horizontal de 58° permitem trocar manualmente |
 | Demo IA | M, botão do hangar ou 20 s de inatividade com o hangar visível |
 | Voltar ao hangar | H ou botão de fim de missão |
 
-O artilheiro pode olhar ao longo da fuselagem entre o batente de 20° e o comando de troca de 58°. O campo livre do cano é verificado contra a casca e os aros antes de cada disparo. Um projétil que sai da janela pode atingir o avião. Os recortes do jogo ficam em **Z de +0,05 a +1,25 m em boreste** e **−1,15 a +0,05 m em bombordo**. O par de GLBs mantém a origem comum do pacote. O datum longitudinal da cabine é **Z jogo = 3,80 m − Z GLB**, com +Z em direção ao nariz.
+Na cintura, o artilheiro pode olhar ao longo da fuselagem entre o batente de 20° e o comando de troca de 58°. O campo livre do cano é verificado antes de cada disparo. Um projétil que sai da janela pode atingir o avião. Os recortes do jogo ficam em **Z de +0,05 a +1,25 m em boreste** e **−1,15 a +0,05 m em bombordo**. O par de GLBs mantém a origem comum do pacote. O datum longitudinal da cabine é **Z jogo = 3,80 m − Z GLB**, com +Z em direção ao nariz.
 
 **VOZ** habilita a fala em inglês. Todas as falas usam gravações neurais embutidas e passam por um filtro de rádio de 350 a 3.200 Hz com compressão e saturação. Os contatos informam o modelo, a direção e a altitude, com quantidade nos chamados inimigos. A direção alterna entre posição de relógio, graus relativos ao nariz e termos como boreste e bombordo. O intercomunicador mostra inglês e português e mantém estática e estalos quando a fala está desligada ou indisponível. Dependendo da política de reprodução do navegador, o áudio da demo automática começa após uma interação.
 
@@ -20,6 +20,27 @@ Uma pane pode ocorrer ao tentar disparar, com probabilidade maior quando a Brown
 
 A cada disparo, a cinta avança um elo até a entrada da Browning. Os estojos vazios são ejetados da arma ativa, giram e quicam no piso da cabine. Disparos bloqueados e panes não avançam a cinta nem ejetam estojos.
 
+## Armamento defensivo do B‑17G
+
+O B‑17G tinha três torres motorizadas e um posto duplo na cauda. Cada um desses postos levava duas metralhadoras Browning calibre .50. [Manual de operação do B‑17G](https://data.ntsb.gov/Docket/Document/docBLOB?FileExtension=pdf&FileName=ERA20MA001+Attcacment+17+B-17G+Flight+Operating+Instructions_Redacted-Rel.pdf&ID=9896865#page=11)
+
+| Posto | Localização e operação |
+|---|---|
+| **Torre de queixo Bendix** | Ficava sob o nariz envidraçado. O bombardeador apontava a torre remotamente de dentro do nariz, com as armas voltadas para a defesa frontal. [História do armamento da USAAF](https://www.ibiblio.org/hyperwar/AAF/AAFHS/AAFHS-6.pdf#page=122) |
+| **Torre dorsal Sperry** | Ficava sob uma cúpula transparente logo atrás da cabine dos pilotos. O mecânico de voo operava a torre de dentro dela, cobrindo o céu acima do avião. [Museu da Força Aérea dos EUA](https://www.nationalmuseum.af.mil/Visit/Museum-Exhibits/Fact-Sheets/Display/Article/196223/AFmuseum/b-17-upper-machine-gun-turret-type-a-1a/) · [Air Mobility Command Museum](https://www.amcmuseum.org/at-the-museum/aircraft/b-17g-flying-fortress/) |
+| **Torre esférica ventral Sperry** | Ficava sob a fuselagem, atrás do compartimento de bombas. O artilheiro ficava encolhido dentro da esfera, entre as duas armas, e girava com ela para cobrir o céu abaixo. [Fotos do interior do B‑17G 44‑83690](https://hangarthirteen.org/visiting-the-museum-of-aviation/) |
+| **Posto de cauda** | O artilheiro ficava ajoelhado num compartimento estreito na extremidade traseira. Os primeiros B‑17G usavam a montagem compacta conhecida como *stinger*. A instalação Cheyenne, introduzida mais tarde, ampliou o campo de tiro e trouxe uma mira reflexiva. [390th Memorial Museum](https://www.390th.org/exhibit/tail-turret/) · [Variantes de produção do B‑17](https://en.wikipedia.org/wiki/List_of_Boeing_B-17_Flying_Fortress_variants) |
+
+Os postos simples de mira manual incluíam duas armas nas laterais do nariz (*cheek guns*), duas na cintura e, em algumas aeronaves, uma na sala de rádio voltada para cima. Com todos esses postos equipados, o total era de 13 metralhadoras. [Manual de operação do B‑17G](https://data.ntsb.gov/Docket/Document/docBLOB?FileExtension=pdf&FileName=ERA20MA001+Attcacment+17+B-17G+Flight+Operating+Instructions_Redacted-Rel.pdf&ID=9896865#page=11)
+
+### Física no jogo
+
+Os postos de cintura e a montagem Cheyenne são apontados à mão. A dupla de cauda usa uma mira reflexiva e lança um projétil por cano livre, consumindo um cartucho por disparo. O jogo usa o modelo de cauda do pacote v7 com mira própria, limites de 30° na horizontal e 25° na vertical definidos para a simulação e calor e pane compartilhados pela dupla.
+
+A seleção automática considera distância, setor de tiro e a posição prevista do caça ao fim da travessia. As travessias levam **2 segundos**, com o gatilho bloqueado durante o movimento. O comando manual percorre boreste, bombordo e cauda, com prioridade para voltar a um posto cuja pane precise ser liberada. A troca automática volta a atuar três segundos após uma travessia iniciada manualmente.
+
+Cada projétil parte da boca do cano com a velocidade da aeronave somada à velocidade inicial. Gravidade e arrasto quadrático, ajustado à densidade do ar na altitude do disparo, afetam os projéteis de todos os lados. Os acertos defensivos além de **550 m** causam progressivamente menos dano e continuam pontuando. A demo inicia rajadas dentro dessa distância, próxima das 600 jardas empregadas no treinamento da USAAF. [História do treinamento de artilheiros da USAAF](https://www.ibiblio.org/hyperwar/AAF/AAFHS/AAFHS-31/AAFHS-31-4.html)
+
 ## Instrumentos, evasão e combate
 
 O HUD usa mostradores de época para velocidade indicada aproximada em mph, giro direcional em graus a partir do norte do mapa, razão de subida ou descida em milhares de pés por minuto e horizonte artificial de arfagem e inclinação lateral. Os mostradores ficam no HUD do artilheiro para leitura durante o voo. [Manual de treinamento do B‑17, painel de instrumentos](https://curioandrelic.com/fieldmanuals/misc-us-aircraft/b-17-pilot-training-manual-for-the-flying-fortress-b17.pdf#page=40). Os caças disparam em rajadas com traçantes azuis da escolta e laranja dos interceptadores. Os rastros acompanham o projétil em 3D e ficam ocultos atrás da fuselagem e das outras superfícies.
@@ -28,7 +49,7 @@ O piloto do B‑17 mantém a rota quando o ataque ainda está longe. Ao detectar
 
 Os grupos alemães escolhem entre os três bombardeiros conforme a geometria da aproximação, exposição, danos e os ataques já em curso. Avaliam um novo alvo ao reagrupar e depois da perda de um bombardeiro. A escolta leva em conta a urgência da ameaça e sua própria posição para dividir a cobertura. Esta formação mista de três aeronaves é uma adaptação para a missão. [Relatório de 1943 sobre ataques alemães a Fortalezas Voadoras](https://wartimearchive.com/document/german-fighter-tactics-against-flying-fortresses-1943)
 
-O filme mostra um aro metálico sobre a Browning que gira com ela entre 5:16 e 5:21. Os círculos claros de 11:34–11:38 ilustram as distâncias de deflexão. O jogo modela o aro 3D nos dois postos e mantém a retícula de 1, 2 e 3 RADS como auxílio visual. A escala usa cerca de 35 milirradianos por raio, seguindo a referência contemporânea da Marinha dos EUA. [*Position Firing*, National Archives, 5:16](https://www.youtube.com/watch?v=mXbCbpPQPVc&t=316s) · [Demonstração de deflexão, 11:34](https://www.youtube.com/watch?v=mXbCbpPQPVc&t=694s) · [Manual de artilharia aérea da Marinha dos EUA](https://www.ibiblio.org/hyperwar/USN/ref/AirGunnery/SIGHTS2.html)
+O filme mostra um aro metálico sobre a Browning que gira com ela entre 5:16 e 5:21. Os círculos claros de 11:34–11:38 ilustram as distâncias de deflexão. Nos postos de cintura, a câmera e os RADS seguem a linha entre o aro traseiro e a massa de mira dianteira. Na Cheyenne, seguem o eixo do vidro da mira reflexiva. Os canos ficam abaixo dessa linha e continuam sendo a origem dos disparos. A escala usa cerca de 35 milirradianos por raio, seguindo a referência contemporânea da Marinha dos EUA. [*Position Firing*, National Archives, 5:16](https://www.youtube.com/watch?v=mXbCbpPQPVc&t=316s) · [Demonstração de deflexão, 11:34](https://www.youtube.com/watch?v=mXbCbpPQPVc&t=694s) · [Manual de artilharia aérea da Marinha dos EUA](https://www.ibiblio.org/hyperwar/USN/ref/AirGunnery/SIGHTS2.html)
 
 ## Pontuação
 

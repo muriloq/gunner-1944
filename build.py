@@ -93,7 +93,25 @@ def mesh(tris):
     return base64.b64encode(struct.pack(f'<{len(flat)}f', *flat)).decode()
 
 
-def geometry(obj):
+def tail_fin(glb):
+    size = struct.unpack_from('<I', glb, 12)[0]
+    doc = json.loads(glb[20:20+size])
+    node = next(node for node in doc['nodes'] if node['name'] == 'Exterior_fin')
+    attributes = doc['meshes'][node['mesh']]['primitives'][0]['attributes']
+
+    def vectors(index):
+        accessor = doc['accessors'][index]
+        view = doc['bufferViews'][accessor['bufferView']]
+        start = size+28+view.get('byteOffset', 0)+accessor.get('byteOffset', 0)
+        end = start+accessor['count']*12
+        return list(struct.iter_unpack('<3f', glb[start:end]))
+
+    vertices = [p+n for p, n in zip(vectors(attributes['POSITION']), vectors(attributes['NORMAL']))]
+    triangles = [vertices[i:i+3] for i in range(0, len(vertices), 3)]
+    return mesh(cut(triangles, [(2, 9.83, 1), (1, .91, -1)]))
+
+
+def geometry(obj, exterior):
     raw = fuselage(obj)
     opaque = [split(tri, 2, -10.1, 1)[0] for tri in raw]
     opaque = [[p[0], p[i], p[i+1]] for p in opaque for i in range(1, len(p)-1)]
@@ -110,9 +128,10 @@ def geometry(obj):
             surface = cut(surface, [(0, 0, side), (1, y0, 1), (1, y1, -1), (2, z0, 1), (2, z1, -1)])
         return surface
 
-    shell = remove_openings(opaque, recesses + apertures)
+    tail_opening = [(2, 9.84, 1), (0, -.365, 1), (0, .365, -1), (1, .43, 1), (1, .885, -1)]
+    shell = cut(remove_openings(opaque, recesses + apertures), tail_opening)
     liner_raw = [[(p[0]*LINER, p[1]*LINER, *p[2:]) for p in t] for t in opaque]
-    liner = remove_openings(liner_raw, recesses + apertures)
+    liner = cut(remove_openings(liner_raw, recesses + apertures), tail_opening)
 
     def wall(side, y, z, lining=False):
         best = 0
@@ -155,7 +174,7 @@ def geometry(obj):
         y = -.024
         stations.append(dict(side=side, base=[wall(side, y, z)-side*.545, y, z],
                              opening=[game_z0, game_z1, y0, y1]))
-    return dict(shell=mesh(shell), liner=mesh(liner), frames=mesh(trim),
+    return dict(shell=mesh(shell), liner=mesh(liner), frames=mesh(trim), tailFin=tail_fin(exterior),
                 stations=stations, waistOrigin=WAIST_ORIGIN)
 
 
@@ -164,7 +183,7 @@ def main():
     with zipfile.ZipFile(ROOT / 'Pacote_Completo_B17G_v7_Regenerado.zip') as package:
         models = {key: base64.b64encode(package.read(f'modelos/{stem}.glb')).decode()
                   for key, stem in MODELS.items()}
-        cabin = geometry(package.read('originais/B17G.obj'))
+        cabin = geometry(package.read('originais/B17G.obj'), package.read('modelos/B17G_Exterior.glb'))
     scripts = ['math.js', 'aircraft.js', 'audio.js', 'renderer.js', 'cabin.js', 'mission.js', 'instruments.js', 'game.js']
     declarations = f'const V7_MODELS = {json.dumps(models)};\nconst V7_CABIN = {json.dumps(cabin)};'
     radio = json.loads((source / 'radio-voices.json').read_text())
