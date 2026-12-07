@@ -477,6 +477,26 @@ CORE = r"""() => {
       check(V.dot(ray(muzzle),camera.up)<V.dot(camera.forward,camera.up),'barrel stays below the sight '+side);
     }
   }
+  const isTailReceiver=name=>/^Tail_(left|right)_receiver$/.test(name);
+  const receivers=c.interior.items.filter(i=>isTailReceiver(i.name));
+  const queueModel=r.queueModel;
+  r.queueModel=function(asset,root,time,options) {
+    const isolated=asset===c.interior ? {...options,filter:isTailReceiver} : options;
+    return queueModel.call(this,asset,root,time,isolated);
+  };
+  g.render();
+  r.queueModel=queueModel;
+  const drawnReceivers=r.opaque.filter(i=>receivers.some(part=>part.mesh===i.mesh));
+  check(new Set(receivers.map(part=>part.name)).size===2 && drawnReceivers.length===receivers.length,
+    'both Cheyenne receivers stay visible below the sight');
+  const clearBelow=-Math.tan(3*RING_RAD+.01)/Math.tan(FOV/2);
+  for (const {mesh,matrix} of drawnReceivers) {
+    for (let i=0;i<mesh.positions.length;i+=3) {
+      const point=project(r.vp,transform(matrix,mesh.positions.subarray(i,i+3)));
+      check(point && point[1]<clearBelow,
+        'Cheyenne receiver clears the reticle and the view directly beneath it');
+    }
+  }
   const horizon=document.createElement('canvas');
   horizon.width=horizon.height=100;
   const face=horizon.getContext('2d');

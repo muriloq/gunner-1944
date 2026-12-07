@@ -8,7 +8,8 @@ const SHOT_SPEED = 780;
 const BARREL_LINE = [[0,.015,.14], [0,.015,-.95]]; // In the v7 inboard-offset node.
 const WAIST_REAR_SIGHT = [0,.19,.080];
 const WAIST_FRONT_SIGHT = [0,.19,-.873];
-const TAIL_REFLECTOR = [0,(.135+.212)/2,.15];
+const TAIL_REFLECTOR = [0,.202,.15];
+const TAIL_GLASS_HALF_HEIGHT = .039;
 const DOWNRANGE = [0,0,-1];
 const B17_ROOT = nativeToGame(V7_CABIN.waistOrigin);
 const AIRCRAFT_ROOT = nativeToGame(0);
@@ -250,18 +251,22 @@ class WaistCabin {
       const base = nodes.find(n=>n.name===name);
       const child = suffix => nodes.findIndex(n=>n.name===name+suffix);
       return {side:0,base,toGame:multiply(B17_ROOT,trs(base)),offset:child('_inboard_offset'),
-        traverse:child('_traverse'),elevation:child('_elevation'),flash:child('_flash')};
+        traverse:child('_traverse'),elevation:child('_elevation'),flash:child('_flash'),
+        receiver:child('_receiver')};
     });
     this.tailBarrel = shape(renderer,[.145,.15,.15,1],g=>
       g.cylinder([0,.015,-.65],[0,.015,-.95],.015,12));
     this.tailSight = shape(renderer,[.18,.19,.18,1],g => {
-      g.beam([-.12,-.06,.15],[.12,-.06,.15],.024);
-      g.beam([0,-.06,.15],[0,.125,.15],.025);
-      g.beam([-.058,.125,.15],[.058,.125,.15],.024);
-      for (const x of [-.058,.058]) g.beam([x,.125,.15],[x,.213,.15],.012);
+      const [,y,z]=TAIL_REFLECTOR, foot=y-TAIL_GLASS_HALF_HEIGHT-.010;
+      g.beam([-.12,-.06,z],[.12,-.06,z],.024);
+      g.beam([0,-.06,z],[0,foot,z],.018);
+      g.beam([-.058,foot,z],[.058,foot,z],.016);
+      for (const x of [-.058,.058]) g.beam([x,foot,z],[x,y+TAIL_GLASS_HALF_HEIGHT,z],.010);
     });
-    this.tailGlass = shape(renderer,[.42,.65,.63,.25],g=>
-      g.quad([-.052,.135,.15],[.052,.135,.15],[.052,.212,.15],[-.052,.212,.15]));
+    this.tailGlass = shape(renderer,[.42,.65,.63,.25],g=>{
+      const [,y,z]=TAIL_REFLECTOR, low=y-TAIL_GLASS_HALF_HEIGHT, high=y+TAIL_GLASS_HALF_HEIGHT;
+      g.quad([-.052,low,z],[.052,low,z],[.052,high,z],[-.052,high,z]);
+    });
     this.tailFrame = shape(renderer,[.33,.36,.29,1],g => {
       const arch=[[-.33,.43,-7.07],[-.33,.72,-7.07],[-.23,.88,-7.01],
         [.23,.88,-7.01],[.33,.72,-7.07],[.33,.43,-7.07]];
@@ -371,6 +376,9 @@ class WaistCabin {
       pose[station.elevation].rotation=gun.rp;
       pose[station.offset].translation=[0,0,aft.recoil];
       pose[station.flash].scale=aft.flash>0?[1,1,1]:[0,0,0];
+      // Keep the blockout receiver lower around the bore so it clears the sight picture.
+      pose[station.receiver].scale=[1,.68,1];
+      pose[station.receiver].translation=[0,BARREL_LINE[0][1]*(1-.68),0];
       r.queue(this.tailBarrel,multiply(root,gun.bore));
       return gun.mount;
     });
