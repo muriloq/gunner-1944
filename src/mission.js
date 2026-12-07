@@ -112,12 +112,42 @@ function steerAxis(angle,velocity,target,dt) {
 }
 
 const CELEBRATIONS = [
-  ['I got him!','Peguei ele!'], ['You got him!','Você pegou ele!'], ['Bogey down!','Bandido abatido!']
+  ['I got him!','Peguei ele!'], ['You got him!','Você pegou ele!'], ['Bogey down!','Bandido abatido!'],
+  ['Scratch one!','Menos um!'], ['That’s one down!','Mais um abatido!'], ['He’s going down!','Ele está caindo!']
 ];
-const TYPES = {
-  FW190:['Focke-Wulfs','Fw 190'], BF109:['Messerschmitts','Bf 109'],
-  P51D:['Mustangs','P-51D Mustang'], SPITFIRE:['Spitfires','Spitfire Mk IX']
+const ENEMY_CALLOUTS = [
+  ['Bandits','Bandidos'], ['Enemy fighters','Caças inimigos'], ['Bogeys','Bandidos'],
+  ['Enemies','Inimigos'], ['Krauts','Alemães'], ['Luftwaffe','Luftwaffe'], ['Hostiles','Hostis']
+];
+const ENEMY_TYPES = {
+  FW190:['Focke-Wulf','Focke-Wulfs','Fw 190'],
+  BF109:['Messerschmitt','Messerschmitts','Bf 109']
 };
+const ESCORT_TYPES = {P51D:['Mustang','P-51D Mustang'], SPITFIRE:['Spitfire','Spitfire Mk IX']};
+const CLOCK_DIRECTIONS = [
+  'ahead','starboard-bow','starboard-bow','starboard','starboard-quarter','starboard-quarter',
+  'astern','port-quarter','port-quarter','port','port-bow','port-bow'
+];
+const NAUTICAL_DIRECTIONS = {
+  ahead:['Dead ahead','Em frente'],
+  'starboard-bow':['Starboard bow','Pela proa, a boreste'],
+  starboard:['Starboard','A boreste'],
+  'starboard-quarter':['Starboard quarter','Pela popa, a boreste'],
+  astern:['Astern','Pela popa'],
+  'port-quarter':['Port quarter','Pela popa, a bombordo'],
+  port:['Port','A bombordo'],
+  'port-bow':['Port bow','Pela proa, a bombordo']
+};
+
+function contactBearing(clock,mode) {
+  if (mode===0) return [`contact-bearing-${clock}`,`${clock} o’clock`,`às ${clock} h`];
+  if (mode===1) {
+    const degrees=clock%12*30;
+    return [`contact-degrees-${clock}`,`${degrees} degrees`,`a ${degrees}° relativos`];
+  }
+  const direction=CLOCK_DIRECTIONS[clock%12];
+  return [`contact-nautical-${direction}`,...NAUTICAL_DIRECTIONS[direction]];
+}
 
 class Mission {
   constructor(cabin,sound,seed) {
@@ -126,7 +156,7 @@ class Mission {
     this.time=0; this.wave=0; this.nextWave=0; this.ammo=MAX_AMMO; this.kills=0; this.escortKills=0;
     this.killPoints=0; this.hitPoints=0; this.integrity=100; this.shake=0; this.lastImpact=null;
     this.side=1; this.cross=null; this.command=[0,0]; this.viewCommand=[0,0]; this.warning=''; this.blockTone=false;
-    this.guns=Object.fromEntries([1,-1].map(s => [s,{yaw:0,pitch:0,yawRate:0,pitchRate:0,recoil:0,flash:0,belt:0,cases:[],heat:0,overheated:false,jam:null}]));
+    this.guns=Object.fromEntries([1,-1].map(s => [s,{yaw:0,pitch:0,yawRate:0,pitchRate:0,recoil:0,flash:0,belt:0,feedRemaining:0,cases:[],heat:0,overheated:false,jam:null}]));
     this.fireCooldown=0; this.triggerHeld=false; this.bullets=[]; this.tracerRemnants=[]; this.effects=[]; this.groups=[]; this.sequence=0;
     this.player=aircraft('player','B17G',[0,MISSION_ALTITUDE,0],0,86);
     this.wingmen=[
@@ -147,6 +177,9 @@ class Mission {
     });
     this.history=[]; this.demo={senseAt:0,reactAt:0,switchAfter:0,jamReturnAt:0,target:null,burst:0,rest:.2,error:[0,0]};
     this.radio=[]; this.radioUntil=0;
+    const radioRandom=seededRandom(seed ^ 0xbb67ae85);
+    this.radioVariants={enemy:Math.floor(radioRandom()*ENEMY_CALLOUTS.length),
+      escort:Math.floor(radioRandom()*2), bearing:Math.floor(radioRandom()*3)};
     this.telemetry={shots:0,blocked:0,missed:0,playerHits:0,ownHits:0,enemyHits:0,enemyTracers:0,escortTracers:0,wingHits:0,escortHits:0,jams:0};
     this.spawnWave();
     for (const e of this.escorts) this.contact([e],true);
@@ -164,37 +197,39 @@ class Mission {
 
   get enemies() { return this.groups.flatMap(g => g.members).filter(a => a.hp>0); }
 
-  announce(en,pt,priority = false) {
-    if (priority) this.radio.unshift({en,pt});
-    else this.radio.push({en,pt});
+  queueCall(call,priority = false) {
+    if (priority) this.radio.unshift(call);
+    else this.radio.push(call);
   }
 
   broadcast(call, alarm = null) {
     this.call=call;
-    const duration=this.sound.radioCall(call.en,{alarm,enemyClips:call.enemyClips}) || 0;
+    const duration=this.sound.radioCall(call.en,{alarm,clips:call.clips}) || 0;
     this.radioUntil=this.time+Math.max(alarm?4:call.en.length>32?3.6:2.1,duration+.16);
   }
 
   contact(group,ally = false) {
-    const a=group[0], count=group.length, [enType,ptType]=TYPES[a.key];
+    const a=group[0], count=group.length;
     const delta=inversePoint(modelMatrix(this.player),a.pos);
-    const rel = Math.atan2(delta[0],delta[2]);
-    const clock = (Math.round(rel*6/Math.PI)+12)%12 || 12;
-    const height = delta[1]>32 ? ['high','acima'] : delta[1]<-32 ? ['low','abaixo'] : ['level','no mesmo nível'];
-    const numbers = ['','One','Two','Three','Four'];
-    const singular = {FW190:'Focke-Wulf',BF109:'Messerschmitt',P51D:'Mustang',SPITFIRE:'Spitfire'};
-    const cry=this.wave%3;
-    const prefix=ally?'Friendly':['Bandits','Enemy fighters','Bogeys'][cry];
-    const model=count===1?singular[a.key]:enType;
-    const call = {
-      en:`${prefix}! ${numbers[count]} ${model}, ${clock} o’clock, ${height[0]}!`,
-      pt:`${ally?'Escolta':'Inimigos'}! ${count} × ${ptType}, às ${clock} h, ${height[1]}.`
-    };
-    if (!ally) {
-      call.enemyClips=[`contact-approach-${cry}-${a.key}-${count}`,
-        `contact-bearing-${clock}-${height[0]}`];
+    const rel=Math.atan2(delta[0],delta[2]);
+    const clock=(Math.round(rel*6/Math.PI)+12)%12 || 12;
+    const [height,heightPt]=delta[1]>32?['high','acima']:delta[1]<-32?['low','abaixo']:['level','no mesmo nível'];
+    const [bearing,enBearing,ptBearing]=contactBearing(clock,this.radioVariants.bearing++%3);
+    const tail=`${enBearing}, ${height}!`, tailClip=`${bearing}-${height}`;
+    if (ally) {
+      const variant=this.radioVariants.escort++%2, [name,namePt]=ESCORT_TYPES[a.key];
+      const line=variant===0?`Friendly ${name}!`:`${name} escort in sight!`;
+      this.queueCall({en:`${line} ${tail}`,pt:`Escolta! ${namePt}, ${ptBearing}, ${heightPt}.`,
+        clips:[`friendly-${a.key}-${variant}`,tailClip]});
+      return;
     }
-    this.radio.push(call);
+    const variant=this.radioVariants.enemy++%ENEMY_CALLOUTS.length;
+    const [singular,plural,namePt]=ENEMY_TYPES[a.key];
+    const numbers=['','One','Two','Three','Four'];
+    const [prefix,prefixPt]=ENEMY_CALLOUTS[variant];
+    const en=`${prefix}! ${numbers[count]} ${count===1?singular:plural}! ${tail}`;
+    this.queueCall({en,pt:`${prefixPt}! ${count} × ${namePt}, ${ptBearing}, ${heightPt}.`,
+      clips:[`contact-approach-${variant}-${a.key}-${count}`,tailClip]});
   }
 
   spawnWave(forcedSize) {
@@ -473,8 +508,9 @@ class Mission {
       if (g.overheated && g.heat<=HEAT_READY) g.overheated=false;
       g.recoil=Math.max(0,g.recoil-dt*.37);
       g.flash=Math.max(0,g.flash-dt);
-      g.cases.forEach(c=>{c.age+=dt;});
-      g.cases=g.cases.filter(c=>c.age<.36);
+      g.feedRemaining=Math.max(0,g.feedRemaining-dt/BELT_FEED_TIME);
+      for (const shell of g.cases) advanceSpentCase(shell,dt);
+      g.cases=g.cases.filter(shell=>shell.age<CASE_LIFETIME);
     }
     if (this.cross) {
       this.cross.elapsed+=dt;
@@ -529,8 +565,8 @@ class Mission {
     const d=transform(root,gun.direction,0);
     this.bullets.push({pos:from,previous:from,vel:V.add(this.player.vel,V.scale(d,SHOT_SPEED)),team:'player',life:2.4});
     active.belt++;
-    active.cases.unshift({age:0,start:transform(gun.rotation,V.add(station.rig.eject,[0,0,active.recoil]))});
-    active.cases=active.cases.slice(0,station.rig.case_nodes.length);
+    active.feedRemaining=1;
+    active.cases.push(spentCase(station,gun,active.recoil,active.belt));
     active.flash=.031; active.recoil=.035;
     this.ammo--; this.fireCooldown=SHOT_INTERVAL;
     this.telemetry.shots++;
@@ -605,8 +641,11 @@ class Mission {
     if (target.hp>0) return;
     this.effects.push({pos:target.pos,age:0,color:1,large:true,vel:target.vel});
     this.sound.playExplosion(true);
-    this.announce(bomber?'We lost a bomber!':'Escort fighter down!',
-      bomber?'Perdemos um bombardeiro!':'Perdemos um caça da escolta!',true);
+    this.queueCall({
+      en:bomber?'We lost a bomber!':'Escort fighter down!',
+      pt:bomber?'Perdemos um bombardeiro!':'Perdemos um caça da escolta!',
+      clips:[bomber?'loss-bomber':'loss-escort']
+    },true);
   }
 
   confirmKill(target,team,point) {
@@ -615,8 +654,9 @@ class Mission {
     this.killPoints+=KILL_POINTS_PER_WAVE*target.spawnWave;
     this.effects.push({pos:point,age:0,color:1,large:true,vel:target.vel});
     this.sound.playExplosion(true);
-    const line=CELEBRATIONS[(this.kills+this.escortKills-1)%CELEBRATIONS.length];
-    this.announce(...line,true);
+    const variant=(this.kills+this.escortKills-1)%CELEBRATIONS.length;
+    const [en,pt]=CELEBRATIONS[variant];
+    this.queueCall({en,pt,clips:[`kill-${variant}`]},true);
   }
 
   demoInput(dt) {

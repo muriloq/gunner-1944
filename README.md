@@ -12,11 +12,13 @@ Abra [index.html](index.html) diretamente no navegador para jogar offline. O arq
 
 O artilheiro pode olhar ao longo da fuselagem entre o batente de 20° e o comando de troca de 58°. O campo livre do cano é verificado contra a casca e os aros antes de cada disparo. Um projétil que sai da janela pode atingir o avião. Os recortes do jogo ficam em **Z de +0,05 a +1,25 m em boreste** e **−1,15 a +0,05 m em bombordo**. O par de GLBs mantém a origem comum do pacote. O datum longitudinal da cabine é **Z jogo = 3,80 m − Z GLB**, com +Z em direção ao nariz.
 
-**VOZ** habilita a fala em inglês. Os contatos inimigos usam gravações neurais embutidas com entonação de alerta, incluindo quantidade, modelo, direção e altitude. Os chamados de escolta e abate usam uma voz local do navegador. O intercomunicador mostra inglês e português e mantém estática e estalos quando a fala está desligada ou indisponível. Dependendo da política de reprodução do navegador, o áudio da demo automática começa após uma interação.
+**VOZ** habilita a fala em inglês. Todas as falas usam gravações neurais embutidas e passam por um filtro de rádio de 350 a 3.200 Hz com compressão e saturação. Os contatos informam o modelo, a direção e a altitude, com quantidade nos chamados inimigos. A direção alterna entre posição de relógio, graus relativos ao nariz e termos como boreste e bombordo. O intercomunicador mostra inglês e português e mantém estática e estalos quando a fala está desligada ou indisponível. Dependendo da política de reprodução do navegador, o áudio da demo automática começa após uma interação.
 
 Cada Browning aquece ao disparar e esfria de forma independente, inclusive durante a travessia. O fogo contínuo provoca superaquecimento após cerca de 5,3 s. A arma volta a disparar quando o calor chega a 38%, após cerca de 6 s. O aviso em inglês está embutido no jogo, e com **VOZ: OFF** o alarme usa um sinal sonoro. As barras **CALOR BOR.** e **CALOR BOM.** mostram o calor de cada posto.
 
 Uma pane pode ocorrer ao tentar disparar, com probabilidade maior quando a Browning está quente. Para liberar a arma, solte o gatilho no posto afetado, atravesse até o outro posto e volte. A pane vem com um aviso de voz em inglês, também disponível offline, e não consome munição. O resfriamento continua durante a travessia, e a trava térmica ainda se aplica se a arma estiver quente ao voltar.
+
+A cada disparo, a cinta avança um elo até a entrada da Browning. Os estojos vazios são ejetados da arma ativa, giram e quicam no piso da cabine. Disparos bloqueados e panes não avançam a cinta nem ejetam estojos.
 
 ## Instrumentos, evasão e combate
 
@@ -51,7 +53,7 @@ A demo usa o movimento relativo e o tempo de voo do projétil para calcular a de
 
 ## Regerar e verificar
 
-`python3 build.py` gera o arquivo autocontido sem pacotes Python externos. Com Playwright e Chromium instalados, execute `python3 tests/offline_browser.py`. A suíte abre o HTML por `file://` com a rede bloqueada e verifica WebGL, geometria dos recortes, cinta, colisões, perfis de voo, escolta, demo e controles. A opção `?seed=777` reproduz as decisões aleatórias da missão. Os avisos de contato inimigo, superaquecimento e pane usam a voz `am_michael` do Kokoro‑82M. O jogo embute os áudios PCM mono de 16 bits a 12 kHz. [Kokoro‑82M, Apache 2.0](https://huggingface.co/hexgrad/Kokoro-82M)
+`python3 build.py` gera o arquivo autocontido sem pacotes Python externos. Com Playwright e Chromium instalados, execute `python3 tests/offline_browser.py`. A suíte abre o HTML por `file://` com a rede bloqueada e verifica WebGL, geometria dos recortes, cinta, colisões, perfis de voo, escolta, demo e controles. A opção `?seed=777` reproduz as decisões aleatórias da missão. Os chamados de rádio usam a voz `am_michael` do Kokoro‑82M. O jogo embute os áudios PCM mono de 16 bits a 12 kHz. [Kokoro‑82M, Apache 2.0](https://huggingface.co/hexgrad/Kokoro-82M)
 
 <details>
 <summary>Prompt original do protótipo</summary>

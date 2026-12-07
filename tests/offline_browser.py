@@ -43,19 +43,34 @@ CORE = r"""() => {
   const reports=[];
   const contacts=new Mission(c,{...sounds,radioCall(text,options){reports.push({text,...options});}},777);
   const [first,sibling,escortReport]=contacts.radio;
-  check(first.enemyClips?.length===2 && sibling.enemyClips?.length===2 && !escortReport.enemyClips,
-    'only enemy contact calls use the shouted recordings');
-  check(first.enemyClips.every(clip=>RADIO_VOICES[clip]) &&
-    first.enemyClips[0].endsWith('-FW190-2') && first.enemyClips[1].includes('bearing-'),
-    'shouted contact includes count, fighter type, clock and altitude');
+  check([first,sibling,escortReport].every(call=>call.clips?.length===2 && call.clips.every(key=>RADIO_VOICES[key])),
+    'enemy and escort calls both use embedded recordings');
+  check(first.clips[0].endsWith('-FW190-2') && first.clips[1].startsWith('contact-'),
+    'contact retains type and number');
   contacts.broadcast(first);
-  check(reports[0].enemyClips===first.enemyClips,'mission routes incoming enemy audio to radio');
-  for(let cry=0;cry<3;cry++) for(const key of ['FW190','BF109']) for(let count=1;count<=4;count++) {
+  contacts.broadcast(escortReport);
+  check(reports[0].clips===first.clips && reports[1].clips===escortReport.clips,'mission routes both calls to radio');
+
+  contacts.radio=[];
+  contacts.radioVariants.enemy=0;
+  contacts.radioVariants.bearing=0;
+  const starboardContact=aircraft('radio-test','FW190',V.add(contacts.player.pos,[500,0,0]),0,130);
+  for(let i=0;i<ENEMY_CALLOUTS.length;i++) contacts.contact([starboardContact]);
+  check(contacts.radio.map(c=>c.en.split('!')[0]).join('|')===ENEMY_CALLOUTS.map(([prefix])=>prefix).join('|'),
+    'enemy vocabulary cycles without skipping or repeating an opening');
+  check(contacts.radio[0].en.includes('3 o’clock') && contacts.radio[1].en.includes('90 degrees') &&
+    contacts.radio[2].en.includes('Starboard') && contacts.radio[2].pt.includes('boreste'),
+    'one starboard contact has equivalent clock, degrees and nautical calls');
+  for(let cry=0;cry<ENEMY_CALLOUTS.length;cry++) for(const key of ['FW190','BF109']) for(let count=1;count<=4;count++) {
     check(RADIO_VOICES[`contact-approach-${cry}-${key}-${count}`],'missing size/type call');
   }
-  for(let hour=1;hour<=12;hour++) for(const height of ['low','level','high']) {
-    check(RADIO_VOICES[`contact-bearing-${hour}-${height}`],'missing bearing/altitude call');
+  for(let hour=1;hour<=12;hour++) for(let mode=0;mode<3;mode++) for(const height of ['low','level','high']) {
+    check(RADIO_VOICES[`${contactBearing(hour,mode)[0]}-${height}`],'missing bearing/altitude call');
   }
+  for(const key of ['P51D','SPITFIRE']) for(let i=0;i<2;i++) {
+    check(RADIO_VOICES[`friendly-${key}-${i}`],'missing escort call');
+  }
+  for(let i=0;i<CELEBRATIONS.length;i++) check(RADIO_VOICES[`kill-${i}`],'missing kill call');
 
   const measured=[];
   for (const s of c.stations) {
@@ -109,10 +124,47 @@ CORE = r"""() => {
     for(let i=0;i<12 && m.bullets.length;i++) m.updateProjectiles(dt);
     check(!m.bullets.length && m.integrity===97 && m.shake>0 && m.lastImpact.name.includes('wing'),'continuous wing impact');
     const phase=running.belt;
-    for(let i=0;i<90;i++)m.advanceGun(STEP,false);
+    for(let i=0;i<Math.ceil(CASE_LIFETIME/STEP)+1;i++)m.advanceGun(STEP,false);
     check(running.belt===phase && !running.flash && !running.cases.length && !running.recoil,'idle Browning effects');
     hits.push([side,dt,m.lastImpact.name]);
   }
+
+  g.start(false);
+  const brass=g.mission, station=brass.guns[1], otherStation=brass.guns[-1];
+  brass.jamRandom=()=>1;
+  const deck=()=>{
+    g.render();
+    check(r.gl.getError()===0,'case animation WebGL frame');
+    return r.opaque.filter(item=>item.mesh===c.emptyCase);
+  };
+  check(!deck().length,'idle gun has no rendered cases');
+  brass.trigger(true);
+  const shell=station.cases[0], ejectPos=shell.pos, ejectAngle=shell.angle;
+  check(beltPhase(station)===0 && deck().length===1,'first shot starts feed travel and renders one case');
+  for(let i=0;i<3;i++) brass.advanceGun(STEP,false);
+  const midway=beltPhase(station);
+  check(midway>0 && midway<1 && beltPhase(otherStation)===0,'animated belt moves only at the firing post');
+  check(deck()[0].matrix[12]!==ejectPos[0] && shell.angle!==ejectAngle,'spent case moves and tumbles');
+  let falling=false, bounced=false;
+  for(let i=0;i<66;i++) {
+    brass.advanceGun(STEP,false);
+    falling ||= shell.velocity[1]<-1;
+    bounced ||= falling && shell.velocity[1]>.05;
+  }
+  check(beltPhase(station)===1 && bounced && deck().length===1,'belt settles and ejected case bounces');
+  for(let round=0;round<9;round++) {
+    brass.trigger(true);
+    for(let i=0;i<10;i++) brass.advanceGun(STEP,false);
+  }
+  check(station.cases.length>=9 && deck().length===station.cases.length,'full burst keeps every case visible');
+  brass.beginCross(false);
+  for(let i=0;i<94;i++) brass.advanceGun(STEP,false);
+  check(deck().length>0 && !otherStation.cases.length,'brass remains visible in the cabin during the crossing');
+  for(let i=94;i<222;i++) brass.advanceGun(STEP,false);
+  check(!deck().length,'spent cases eventually clear the cabin');
+  brass.trigger(true);
+  check(otherStation.cases.length===1 && deck().length===1,'port gun animates independently');
+  g.hangar();
 
   const alarms=[];
   const hot=new Mission(c,{...sounds,radioCall(text,options){alarms.push({text,...options});}},777);
@@ -399,6 +451,7 @@ CORE = r"""() => {
   return {models,measured,hits,measuredFlight,escort,tracerPixels:{orange,blue},
     overheat:{seconds:heatAt,cooldown:cooledAfter,alarms:alarms.length},
     jams:{tested:jammed.telemetry.jams,cleared:!jamGun.jam},
+    caseAnimation:{beltMidpoint:midway,bounced},
     formation:{peakBank,steepest,formationError,minSpacing},
     demo:{wave:demo.wave,kills:demo.kills,escortKills:demo.escortKills,score:demo.score,
       time:Math.round(demo.time),targets:[...targets],...demo.telemetry}};
@@ -494,26 +547,17 @@ CONTROLS = r"""() => {
   $('btn-go-retry').click();
   check(g.state==='play' && g.mission.integrity===100 && g.mission.ammo===600 && g.mission.score===0,'retry');
 
-  const radio={spoken:0,canceled:0,voices:[],getVoices(){return this.voices},
-    cancel(){this.canceled++},speak(){this.spoken++}};
-  Object.defineProperty(window,'speechSynthesis',{configurable:true,value:radio});
-  window.SpeechSynthesisUtterance=class {};
+  Object.defineProperty(window,'speechSynthesis',{configurable:true,get(){
+    throw Error('Browser speech should not be used for radio');
+  }});
   const sound=new SoundEngine();
   let clicks=0;
   sound.playRadioSquelch=()=>{clicks++;};
-  sound.radioCall('Bogey down!');
-  check(!radio.spoken && clicks===1,'unavailable voice fallback');
-  radio.voices=[{lang:'en-US',localService:false}];
-  sound.radioCall('Bandits!');
-  check(!radio.spoken && clicks===2,'offline voice fallback');
-  radio.voices=[{lang:'en-US',localService:true}];
-  sound.radioCall('I got him!');
-  check(radio.spoken===1 && clicks===3,'voice on');
   $('voice-control').click();
   check(!g.sound.voice && $('voice-control').textContent==='VOZ: OFF','voice button');
   sound.setVoice(false);
-  sound.radioCall('You got him!');
-  check(radio.canceled>0 && radio.spoken===1 && clicks===4,'voice off keeps clicks');
+  sound.radioCall('You got him!',{clips:['kill-1']});
+  check(clicks===1,'voice off keeps radio clicks');
   sound.endRadio();
   return 'hangar, demo timers, keyboard, mouse, gamepad, restart and radio';
 }"""
@@ -545,6 +589,23 @@ def main():
         }""")
         assert audio, 'Frame alert did not produce a Web Audio signal'
         print('Web Audio warning signal')
+        response = page.evaluate("""async () => {
+          async function level(frequency) {
+            const ctx = new OfflineAudioContext(1, 24000, 48000);
+            const radio = createRadioBus(ctx);
+            const oscillator = ctx.createOscillator();
+            oscillator.frequency.value = frequency;
+            const gain = ctx.createGain();
+            gain.gain.value = .025;
+            oscillator.connect(gain).connect(radio.input);
+            oscillator.start();
+            const frame = (await ctx.startRendering()).getChannelData(0).subarray(12000);
+            return Math.sqrt(frame.reduce((sum,x)=>sum+x*x,0)/frame.length);
+          }
+          return [await level(80),await level(1000),await level(8000)];
+        }""")
+        assert response[1] > .012 and max(response[0], response[2]) < response[1]*.3, response
+        print('Radio bus passes speech-band tones and rolls off low and high frequencies')
         alarm = page.evaluate("""async () => {
           Object.defineProperty(window,'speechSynthesis',{configurable:true,value:undefined});
           async function render(options,enabled) {
@@ -557,9 +618,9 @@ def main():
             sound.playFrameBlock = () => {};
             const duration=sound.radioCall('Test call',options);
             const samples = (await sound.ctx.startRendering()).getChannelData(0);
-            if (enabled && options.enemyClips) {
+            if (enabled && options.clips) {
               let offset=.10;
-              for (const key of options.enemyClips) {
+              for (const key of options.clips) {
                 const count=atob(RADIO_VOICES[key]).length/2;
                 if (!samples.subarray(Math.ceil(offset*48000),Math.floor((offset+count/12000)*48000))
                     .some(value=>Math.abs(value)>.10)) throw Error('Inaudible call fragment '+key);
@@ -571,13 +632,21 @@ def main():
             }
             return samples.some(value => Math.abs(value) > .03);
           }
-          const contact={enemyClips:['contact-approach-1-FW190-2','contact-bearing-3-level']};
-          return [await render({alarm:'overheat'},true),await render({alarm:'overheat'},false),
-            await render({alarm:'jam'},true),await render({alarm:'jam'},false),
-            await render(contact,true),await render(contact,false)];
+          const config = [
+            {alarm:'overheat'}, {alarm:'jam'},
+            {clips:['contact-approach-1-FW190-2','contact-bearing-3-level']},
+            {clips:['contact-approach-4-BF109-2','contact-degrees-3-high']},
+            {clips:['contact-approach-5-FW190-3','contact-nautical-starboard-low']},
+            {clips:['friendly-P51D-0','contact-nautical-port-high']},
+            {clips:['friendly-SPITFIRE-1','contact-degrees-9-high']},
+            {clips:['kill-3']}, {clips:['loss-bomber']}, {clips:['loss-escort']}
+          ];
+          const results=[];
+          for (const call of config) results.push(await render(call,true),await render(call,false));
+          return results;
         }""")
-        assert alarm == [True,False,True,False,True,False], 'Embedded voices must work offline and follow VOZ'
-        print('Embedded overheat, jam and enemy voices rendered offline and respected VOZ')
+        assert alarm == [True,False]*10, 'All embedded radio types must work offline and follow VOZ'
+        print('Enemy bearings, escorts, kills, losses and alarms rendered through the radio filter offline')
         assert not errors and not requests, (errors, requests)
         mobile = browser.new_page(offline=True, has_touch=True, is_mobile=True, viewport={'width': 390, 'height': 844})
         mobile.add_init_script('window.requestAnimationFrame = () => 0')

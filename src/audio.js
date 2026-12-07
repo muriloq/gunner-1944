@@ -1,5 +1,36 @@
 const RADIO_PHRASE_GAP = .10;
 
+function createRadioBus(ctx, destination = ctx.destination) {
+  const highpass=ctx.createBiquadFilter();
+  highpass.type='highpass';
+  highpass.frequency.value=350;
+
+  const compressor=ctx.createDynamicsCompressor();
+  compressor.threshold.value=-24;
+  compressor.knee.value=12;
+  compressor.ratio.value=6;
+  compressor.attack.value=.003;
+  compressor.release.value=.12;
+
+  const distortion=ctx.createWaveShaper();
+  const drive=2.5;
+  distortion.curve=Float32Array.from({length:4096},(_,i)=>{
+    const x=i/4095*2-1;
+    return Math.tanh(drive*x)/Math.tanh(drive);
+  });
+  distortion.oversample='2x';
+
+  const lowpass=ctx.createBiquadFilter();
+  lowpass.type='lowpass';
+  lowpass.frequency.value=3200;
+
+  const output=ctx.createGain();
+  output.gain.value=.5;
+  highpass.connect(compressor).connect(distortion).connect(lowpass).connect(output);
+  output.connect(destination);
+  return {input:highpass,output};
+}
+
 class SoundEngine {
   constructor() {
     this.ctx = null;
@@ -30,15 +61,11 @@ class SoundEngine {
 
   setVoice(enabled) {
     this.voice = enabled;
-    if (!enabled) {
-      window.speechSynthesis?.cancel();
-      this.stopRecordedRadio();
-    }
+    if (!enabled) this.stopRecordedRadio();
   }
 
   endRadio() {
     clearTimeout(this.closingClick);
-    window.speechSynthesis?.cancel();
     this.stopRecordedRadio();
   }
 
@@ -62,7 +89,7 @@ class SoundEngine {
   }
 
   playRecordedRadio(keys) {
-    if (!this.ctx || !this.voice) return 0;
+    if (!this.ctx || !this.voice || !keys.length) return 0;
     this.stopRecordedRadio();
     const clips=keys.map(key=>this.recordedClip(key));
     const gap=Math.round(RADIO_PHRASE_GAP*12000);
@@ -76,8 +103,10 @@ class SoundEngine {
     }
     const src=this.ctx.createBufferSource();
     src.buffer=buffer;
-    src.connect(this.master);
+    this.voiceRadio ??= createRadioBus(this.ctx,this.master);
+    src.connect(this.voiceRadio.input);
     src.onended=()=>{
+      src.disconnect();
       if (this.recordedSource===src) this.recordedSource=null;
     };
     this.recordedSource=src;
@@ -85,28 +114,13 @@ class SoundEngine {
     return buffer.duration+.10;
   }
 
-  radioCall(text, {alarm = null, enemyClips = null} = {}) {
+  radioCall(text, {alarm = null, clips = []} = {}) {
     this.playRadioSquelch();
     clearTimeout(this.closingClick);
-    const speech=window.speechSynthesis;
-    const clips=alarm?[alarm]:enemyClips;
-    if (clips && this.voice) speech?.cancel();
-    const recorded=clips?this.playRecordedRadio(clips):0;
+    const recorded=this.playRecordedRadio(alarm?[alarm]:clips);
     if (alarm && !this.voice) this.playFrameBlock();
-    if (!recorded && this.voice && speech && typeof SpeechSynthesisUtterance === 'function') {
-      const local = speech.getVoices().filter(v => v.localService && /^en/i.test(v.lang));
-      const voice = local.find(v => /^en-US/i.test(v.lang)) || local[0];
-      if (voice) {
-        const line = new SpeechSynthesisUtterance(text);
-        line.voice = voice;
-        line.lang = voice.lang;
-        line.rate = enemyClips?1.18:1.14;
-        line.pitch = enemyClips?1.02:.90;
-        line.volume = enemyClips?1:.88;
-        speech.speak(line);
-      }
-    }
-    this.closingClick = setTimeout(() => this.playRadioSquelch(.12,.10), recorded ? recorded*1000 : Math.min(3100,650+text.length*31));
+    this.closingClick=setTimeout(()=>this.playRadioSquelch(.12,.10),
+      recorded?recorded*1000:Math.min(3100,650+text.length*31));
     return recorded;
   }
 

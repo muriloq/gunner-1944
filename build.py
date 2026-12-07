@@ -167,7 +167,7 @@ def main():
         cabin = geometry(package.read('originais/B17G.obj'))
     scripts = ['math.js', 'aircraft.js', 'audio.js', 'renderer.js', 'cabin.js', 'mission.js', 'instruments.js', 'game.js']
     declarations = f'const V7_MODELS = {json.dumps(models)};\nconst V7_CABIN = {json.dumps(cabin)};'
-    radio = json.loads((source / 'enemy-radio.json').read_text())
+    radio = json.loads((source / 'radio-voices.json').read_text())
     for kind in ('overheat', 'jam'):
         radio[kind] = base64.b64encode((source / f'{kind}-voice.pcm').read_bytes()).decode()
     declarations += f'\nconst RADIO_VOICES = {json.dumps(radio)};'

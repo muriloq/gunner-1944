@@ -2,6 +2,8 @@ const GUN_LIMIT = radians(20);
 const CROSS_LIMIT = radians(58);
 const CROSS_TIME = 1.85;
 const SHOT_INTERVAL = .083;
+const BELT_FEED_TIME = .058;
+const CASE_LIFETIME = 1.2;
 const SHOT_SPEED = 780;
 const BARREL_LINE = [[0,.015,.14], [0,.015,-.95]]; // In the v7 inboard-offset node.
 const B17_ROOT = nativeToGame(V7_CABIN.waistOrigin);
@@ -39,8 +41,12 @@ function beltRoute(feed,supply,count) {
 
 function placeBelt(pose,rig,gun,phase) {
   const feed = transform(gun,rig.feed), {points,arc}=beltRoute(feed,rig.supply,rig.samples);
+  const n=rig.belt_nodes.length;
   for (const [i,id] of rig.belt_nodes.entries()) {
-    const f = ((i+.5+phase)/rig.belt_nodes.length)%1, distance = (1-f)*arc[arc.length-1];
+    const f=((i+.5+phase)/n)%1, distance=(1-f)*arc[arc.length-1];
+    // Hide each cartridge inside the feed mouth and box as it wraps to the far end.
+    const visibility=clamp(Math.min(f,1-f)*n*3,0,1);
+    pose[id].scale=[visibility,visibility,visibility];
     let k = 0;
     while (k < arc.length-2 && arc[k+1] < distance) k++;
     const x = V.unit(V.sub(points[k],points[k+1]));
@@ -49,6 +55,57 @@ function placeBelt(pose,rig,gun,phase) {
     pose[id].rotation = quaternionFromFrame(x,V.cross(z,x),z);
   }
   return points;
+}
+
+function beltPhase(gun) {
+  const remaining=gun.feedRemaining;
+  return gun.belt-remaining*remaining*(3-2*remaining);
+}
+
+function spentCase(station,gun,recoil,round) {
+  const eject=multiply(station.toGame,gun.rotation);
+  const spread=round%5-2;
+  return {
+    age:0,
+    pos:transform(eject,V.add(station.rig.eject,[0,0,recoil])),
+    velocity:transform(eject,[1.38+spread*.11,.16+spread*.08,.55-spread*.04],0),
+    axis:V.unit([1,.22+spread*.14,.52]),
+    spin:26+spread*3,
+    angle:round*.82
+  };
+}
+
+function advanceSpentCase(shell,dt) {
+  shell.age+=dt;
+  shell.velocity[1]-=9.81*dt;
+  shell.pos=V.add(shell.pos,V.scale(shell.velocity,dt));
+  shell.angle+=shell.spin*dt;
+  const radius=.013, halfLength=.048;
+  const tilt=Math.abs(transform(trs({rotation:quaternion(shell.axis,shell.angle)}),[0,0,1],0)[1]);
+  const floor=(Math.abs(shell.pos[0])<.19?-.3955:-.4425)+Math.max(radius,tilt*halfLength);
+  if (shell.pos[1]>=floor) return;
+  shell.pos[1]=floor;
+  shell.velocity[1]=shell.velocity[1]<-.65?-shell.velocity[1]*.23:0;
+  const drag=1/(1+dt*24);
+  shell.velocity[0]*=drag;
+  shell.velocity[2]*=drag;
+  shell.spin*=drag;
+}
+
+function emptyBrass(renderer) {
+  return shape(renderer,[.67,.48,.24,1],g=>{
+    const sections=[[-.048,.010],[-.046,.010],[-.035,.013],[.037,.014],[.042,.012],[.048,.014]];
+    const ring=(i,z,r)=>[Math.cos(i*Math.PI/8)*r,Math.sin(i*Math.PI/8)*r,z];
+    for(let i=0;i<16;i++) {
+      for(let j=0;j<sections.length-1;j++) {
+        const [az,ar]=sections[j], [bz,br]=sections[j+1];
+        g.quad(ring(i,az,ar),ring(i+1,az,ar),ring(i+1,bz,br),ring(i,bz,br));
+      }
+      g.quad(ring(i,-.048,.010),ring(i+1,-.048,.010),ring(i+1,-.048,.008),ring(i,-.048,.008));
+      g.quad(ring(i,-.048,.008),ring(i+1,-.048,.008),ring(i+1,-.027,.008),ring(i,-.027,.008));
+      g.triangle([0,0,.048],ring(i,.048,.014),ring(i+1,.048,.014));
+    }
+  });
 }
 
 function createCabinDetails(r) {
@@ -119,6 +176,7 @@ class WaistCabin {
     this.liner = renderer.generated(V7_CABIN.liner,[.33,.40,.28]);
     this.frames = renderer.generated(V7_CABIN.frames,[.44,.49,.36]);
     this.details = createCabinDetails(renderer);
+    this.emptyCase = emptyBrass(renderer);
     this.label = shape(renderer,[1,1,1,1],g => {
       g.quad([-.90,-.30,.781],[-.66,-.30,.781],[-.66,-.43,.781],[-.90,-.43,.781]);
     },renderer.decal);
@@ -227,17 +285,10 @@ class WaistCabin {
       pose[flash].scale = g.flash > 0 ? [1,1,1] : [0,0,0];
       pose[support].scale = pose[collar].scale = [0,0,0];
       const flex = multiply(gun.rotation,trs({translation:[0,0,g.recoil]}));
-      placeBelt(pose,rig,flex,g.belt);
-      for (const [i,id] of rig.case_nodes.entries()) {
-        const spent = g.cases[i];
-        if (spent && spent.age < .36) {
-          const f = spent.age/.36, end=[spent.start[0]+.18,-.411,Math.min(.86,spent.start[2]+.29)];
-          const p = V.mix(spent.start,end,f);
-          p[1]+=.11*Math.sin(f*Math.PI);
-          pose[id].translation=p;
-          pose[id].rotation=quaternion([1,0,0],f*10);
-          pose[id].scale=[1,1,1];
-        }
+      placeBelt(pose,rig,flex,beltPhase(g));
+      for (const shell of g.cases) {
+        const casePose=trs({translation:shell.pos,rotation:quaternion(shell.axis,shell.angle)});
+        r.queue(this.emptyCase,multiply(root,casePose));
       }
       const bore=multiply(root,gun.bore);
       r.queue(this.frontSight,bore);
