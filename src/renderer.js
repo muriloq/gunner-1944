@@ -1,0 +1,382 @@
+const $ = id => document.getElementById(id);
+const unpack = data => Uint8Array.from(atob(data), byte => byte.charCodeAt(0));
+
+function animationPose(pose, channels, time) {
+  for (const {times, values, node, path} of channels) {
+    const t = time % times[times.length-1];
+    let next = 1;
+    while (next < times.length-1 && times[next] < t) next++;
+    const width = path === 'rotation' ? 4 : 3;
+    const a = values.subarray((next-1)*width, next*width), b = values.subarray(next*width, (next+1)*width);
+    const fraction = (t-times[next-1])/(times[next]-times[next-1]);
+    const sign = path === 'rotation' && V.dot(a,b) < 0 ? -1 : 1;
+    const value = Array.from(a, (v,i) => lerp(v, sign*b[i], fraction));
+    pose[node][path] = path === 'rotation' ? V.unit(value) : value;
+  }
+}
+
+function nodeMatrices(doc, pose) {
+  const world = [], visible = [];
+  function visit(i, parent, show) {
+    const state = pose[i];
+    world[i] = multiply(parent, trs(state));
+    visible[i] = show && (!state.scale || state.scale.every(n => Math.abs(n) > 1e-7));
+    for (const child of doc.nodes[i].children || []) visit(child, world[i], visible[i]);
+  }
+  for (const i of doc.scenes[doc.scene].nodes) visit(i, identity(), true);
+  return {world, visible};
+}
+
+class V7Renderer {
+  constructor(canvas) {
+    this.canvas = canvas;
+    const gl = this.gl = canvas.getContext('webgl', {antialias: true, alpha: false});
+    if (!gl) throw Error('WebGL indisponível.');
+    const vertex = `
+      attribute vec3 position, normal;
+      attribute vec2 uv;
+      uniform mat4 world, vp;
+      varying vec3 N, P, local;
+      varying vec2 UV;
+      void main() {
+        vec4 p = world * vec4(position, 1.0);
+        P = p.xyz;
+        N = mat3(world) * normal;
+        UV = uv;
+        local = position;
+        gl_Position = vp * p;
+      }`;
+    const fragment = `
+      precision highp float;
+      varying vec3 N, P, local;
+      varying vec2 UV;
+      uniform vec4 color;
+      uniform vec3 eye, emissive;
+      uniform sampler2D tex;
+      uniform bool textured, crt;
+      uniform int paint;
+      void main() {
+        vec3 n = normalize(N), v = normalize(eye-P);
+        if (dot(n,v)<0.0) n = -n;
+        vec3 sun = normalize(vec3(-.4,.82,.45));
+        float lit = .48+.53*max(0.0,dot(n,sun))+.13*max(0.0,dot(n,normalize(vec3(.8,-.4,-.4))));
+        float sheen = pow(max(0.0,dot(n,normalize(sun+v))),26.0)*.15;
+        vec3 c = color.rgb;
+        float pattern = smoothstep(-.12,.22, sin(local.x*1.9 + sin(local.z*1.7))*sin(local.z*2.4-local.x*.6));
+        if (paint==1 || paint==2) {
+          c = mix(vec3(.28,.34,.32),vec3(.44,.48,.46),pattern);
+          if (local.z < -3.3) c = vec3(.76,.61,.12);
+        } else if (paint==3) {
+          c = local.z < -3.2 ? vec3(.65,.15,.12) : vec3(.61,.65,.67);
+        } else if (paint==4) {
+          c = mix(vec3(.26,.34,.42),vec3(.22,.32,.22),pattern);
+        } else if (paint==5) c = vec3(.56,.60,.55);
+        vec4 sampleColor = textured ? texture2D(tex,UV) : vec4(1.0);
+        c = c * sampleColor.rgb * lit + vec3(sheen) + emissive;
+        float fog = smoothstep(210.0,3400.0,length(P-eye));
+        c = mix(c,vec3(.46,.60,.67),fog*.83);
+        if (crt) c = vec3(.16,1.0,.43)*(dot(c,vec3(.2126,.7152,.0722))*.86);
+        gl_FragColor = vec4(c,color.a*sampleColor.a);
+      }`;
+    this.program = this.compile(vertex, fragment);
+    this.skyProgram = this.compile(
+      'attribute vec2 p; varying vec2 screen; void main(){screen=p;gl_Position=vec4(p,0.,1.);}',
+      `precision mediump float;
+       varying vec2 screen;
+       uniform vec3 forward, right, up;
+       uniform float aspect, time;
+       uniform bool crt, hangar;
+       void main(){
+         vec3 d=normalize(forward+.57735*(screen.x*aspect*right+screen.y*up));
+         vec3 c=mix(vec3(.73,.78,.75),vec3(.23,.43,.61),smoothstep(-.18,.7,d.y));
+         if(d.y<-.08){
+           vec2 p=d.xz/max(.08,-d.y)*1.9+vec2(0.,time*.08);
+           float blanket = sin(p.x+sin(p.y*.8))*sin(p.y+cos(p.x*.42));
+           float detail = sin(p.x*4.1+p.y*3.7)*sin(p.y*5.5-p.x*2.8);
+           c=mix(c,vec3(.86,.88,.82),smoothstep(-.2,.65,blanket+detail*.18)*.8);
+         }
+         if(hangar)c=mix(vec3(.035,.066,.062),vec3(.23,.36,.32),max(0.,1.-length(screen*vec2(.63,.72))));
+         if(crt)c=vec3(.13,.79,.34)*dot(c,vec3(.22,.70,.08));
+         gl_FragColor=vec4(c,1.);
+       }`);
+    this.a = Object.fromEntries(['position','normal','uv'].map(k => [k,gl.getAttribLocation(this.program,k)]));
+    this.u = Object.fromEntries(['vp','world','eye','color','emissive','tex','textured','crt','paint'].map(k => [k,gl.getUniformLocation(this.program,k)]));
+    this.skyA = gl.getAttribLocation(this.skyProgram, 'p');
+    this.skyU = Object.fromEntries(['forward','right','up','aspect','time','crt','hangar'].map(k => [k,gl.getUniformLocation(this.skyProgram,k)]));
+    this.skyTriangle = this.buffer(new Float32Array([-1,-1,3,-1,-1,3]));
+    this.assets = {};
+    this.decal = this.labelTexture();
+  }
+
+  compile(vs, fs) {
+    const gl = this.gl, program = gl.createProgram();
+    for (const [type, code] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
+      const shader = gl.createShader(type);
+      gl.shaderSource(shader, code);
+      gl.compileShader(shader);
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader));
+      gl.attachShader(program,shader);
+    }
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program,gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+    return program;
+  }
+
+  buffer(values) {
+    const gl = this.gl, buffer = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.bufferData(gl.ARRAY_BUFFER, values, gl.STATIC_DRAW);
+    return buffer;
+  }
+
+  texture() {
+    const gl = this.gl, texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([255,255,255,255]));
+    for (const mode of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, mode, gl.LINEAR);
+    for (const mode of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, mode, gl.CLAMP_TO_EDGE);
+    return texture;
+  }
+
+  upload(texture, image) {
+    const gl = this.gl;
+    gl.bindTexture(gl.TEXTURE_2D,texture);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);
+  }
+
+  labelTexture() {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256; canvas.height = 96;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#626945';
+    ctx.fillRect(0,0,256,96);
+    ctx.fillStyle = '#efe0a4';
+    ctx.font = 'bold 34px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('.50 CAL',128,43);
+    ctx.font = 'bold 16px monospace';
+    ctx.fillText('AMMUNITION',128,72);
+    const tex = this.texture();
+    this.upload(tex,canvas);
+    return tex;
+  }
+
+  primitive(positions, normals, uv, material, texture = null) {
+    return {positions, count: positions.length/3, material, texture,
+      p: this.buffer(positions), n: this.buffer(normals), uv: this.buffer(uv || new Float32Array(positions.length/3*2))};
+  }
+
+  generated(data, rgb) {
+    const packed = new Float32Array(unpack(data).buffer), p = [], n = [];
+    for (let i = 0; i < packed.length; i += 6) {
+      p.push(packed[i], packed[i+1], packed[i+2]);
+      n.push(packed[i+3], packed[i+4], packed[i+5]);
+    }
+    return this.primitive(new Float32Array(p),new Float32Array(n),null,{color: [...rgb,1]});
+  }
+
+  model(key) {
+    if (this.assets[key]) return this.assets[key];
+    // v7 viewer data path: embedded GLB, float accessors, native TRS and clips.
+    const bytes = unpack(V7_MODELS[key]), header = new DataView(bytes.buffer);
+    const size = header.getUint32(12,true), binary = size+28;
+    const doc = JSON.parse(new TextDecoder().decode(bytes.subarray(20,20+size)));
+    const access = index => {
+      const a = doc.accessors[index], view = doc.bufferViews[a.bufferView];
+      const size = {SCALAR:1,VEC2:2,VEC3:3,VEC4:4}[a.type];
+      return new Float32Array(bytes.buffer,binary+(view.byteOffset || 0)+(a.byteOffset || 0),a.count*size);
+    };
+    const textures = doc.images.map(im => {
+      const texture = this.texture(), image = new Image(), v = doc.bufferViews[im.bufferView];
+      const url = URL.createObjectURL(new Blob([bytes.subarray(binary+v.byteOffset,binary+v.byteOffset+v.byteLength)],{type:im.mimeType}));
+      image.onload = () => { this.upload(texture,image); URL.revokeObjectURL(url); };
+      image.onerror = () => URL.revokeObjectURL(url);
+      image.src = url;
+      return texture;
+    });
+    const meshes = doc.meshes.map(mesh => mesh.primitives.map(primitive => {
+      const a = primitive.attributes, m = doc.materials[primitive.material], pbr = m.pbrMetallicRoughness;
+      const texture = pbr.baseColorTexture ? textures[doc.textures[pbr.baseColorTexture.index].source] : null;
+      return this.primitive(access(a.POSITION),access(a.NORMAL),access(a.TEXCOORD_0),
+        {color: pbr.baseColorFactor, emissive: m.emissiveFactor, blend: m.alphaMode === 'BLEND', airframe: m.name === 'airframe'},texture);
+    }));
+    const props = (doc.animations || []).find(a => a.name === 'Propellers');
+    const channels = props ? props.channels.map(channel => {
+      const s = props.samplers[channel.sampler];
+      return {node: channel.target.node, path: channel.target.path, times: access(s.input), values: access(s.output)};
+    }) : [];
+    const items = doc.nodes.flatMap((n,i) => n.mesh === undefined ? [] :
+      meshes[n.mesh].map(mesh => ({i, name:n.name, mesh})));
+    const rest = nodeMatrices(doc,doc.nodes);
+    const fallbackRotors = new Map();
+    if (!channels.length) {
+      const bladeGroups = new Map();
+      for (const i of items) {
+        const match = i.name.match(/^(Exterior_(?:propeller|engine_[^_]+))_blade[0-9]+$/);
+        if (!match) continue;
+        if (!bladeGroups.has(match[1])) bladeGroups.set(match[1],[]);
+        bladeGroups.get(match[1]).push(i);
+      }
+      for (const [group,blades] of bladeGroups) {
+        const hub = items.find(i => i.name===group+'_hub');
+        const coordinates = hub.mesh.positions;
+        const min = [Infinity,Infinity,Infinity], max = [-Infinity,-Infinity,-Infinity];
+        for (let k=0;k<coordinates.length;k++) {
+          min[k%3]=Math.min(min[k%3],coordinates[k]);
+          max[k%3]=Math.max(max[k%3],coordinates[k]);
+        }
+        const center = V.mix(min,max,.5);
+        const rotor = {center,radius:0};
+        for (const i of blades) {
+          const p=i.mesh.positions;
+          for (let k=0;k<p.length;k+=3) rotor.radius=Math.max(rotor.radius,Math.hypot(p[k]-center[0],p[k+1]-center[1]));
+          fallbackRotors.set(i.i,rotor);
+        }
+      }
+    }
+    const rotors = channels.length ? channels.map(c=>({node:c.node,radius:1.77})) : Array.from(new Set(fallbackRotors.values()));
+    return this.assets[key] = {doc, items, channels, rotors, fallbackRotors, rest,
+      count: items.reduce((n,i) => n+i.mesh.count/3,0)};
+  }
+
+  queueModel(asset, root, time, {filter = () => true, pose = null, paint = 0, blur = true} = {}) {
+    if (time !== null && asset.channels.length) {
+      pose = asset.doc.nodes.map(n => ({...n}));
+      animationPose(pose,asset.channels,time);
+    }
+    const cached = pose ? nodeMatrices(asset.doc,pose) : asset.rest;
+    const rotors = new Map();
+    if (time !== null) {
+      for (const rotor of asset.rotors) {
+        if (rotor.node !== undefined) {
+          rotors.set(rotor,{disc:cached.world[rotor.node]});
+          continue;
+        }
+        const rotation = trs({translation:rotor.center,rotation:quaternion([0,0,1],(time%1)*Math.PI*2)});
+        rotors.set(rotor,{disc:rotation, blades:multiply(rotation,trs({translation:V.scale(rotor.center,-1)}))});
+      }
+    }
+    for (const {i,name,mesh} of asset.items) {
+      if (cached.visible[i] && filter(name)) {
+        const rotor=rotors.get(asset.fallbackRotors.get(i));
+        const matrix=rotor ? multiply(rotor.blades,cached.world[i]) : cached.world[i];
+        this.queue(mesh,multiply(root,matrix),mesh.material.airframe ? paint : 0);
+      }
+    }
+    if (blur && rotors.size) {
+      this.disc ??= shape(this, [.33,.39,.42,.15], b => b.disc());
+      for (const [rotor,state] of rotors) {
+        const m = multiply(root,state.disc), radius=rotor.radius;
+        this.queue(this.disc,multiply(m,trs({translation:[0,0,-.025],scale:[radius,radius,1]})));
+      }
+    }
+  }
+
+  queue(mesh, matrix, paint = 0) {
+    const item = {mesh, matrix, paint};
+    (mesh.material.blend ? this.alpha : this.opaque).push(item);
+  }
+
+  attribute(index, buffer, size) {
+    const gl = this.gl;
+    gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+    gl.vertexAttribPointer(index,size,gl.FLOAT,false,0,0);
+    gl.enableVertexAttribArray(index);
+  }
+
+  begin(eye, forward, up, crt, time, hangar) {
+    const gl = this.gl, c = this.canvas;
+    const dpr = Math.min(window.devicePixelRatio || 1,1.5);
+    const w = Math.max(1,Math.round(c.clientWidth*dpr)), h = Math.max(1,Math.round(c.clientHeight*dpr));
+    if (c.width !== w || c.height !== h) { c.width=w; c.height=h; }
+    this.opaque = []; this.alpha = []; this.eye = eye;
+    gl.viewport(0,0,w,h);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    gl.disable(gl.DEPTH_TEST);
+    gl.useProgram(this.skyProgram);
+    const right = V.unit(V.cross(up,forward)), vertical = V.cross(forward,right);
+    const u = this.skyU;
+    gl.uniform3fv(u.forward,forward); gl.uniform3fv(u.right,right); gl.uniform3fv(u.up,vertical);
+    gl.uniform1f(u.aspect,w/h); gl.uniform1f(u.time,time); gl.uniform1i(u.crt,crt); gl.uniform1i(u.hangar,hangar);
+    this.attribute(this.skyA,this.skyTriangle,2);
+    gl.drawArrays(gl.TRIANGLES,0,3);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LEQUAL);
+    gl.useProgram(this.program);
+    const vp = this.vp = multiply(projection(w/h),viewMatrix(eye,forward,up));
+    gl.uniformMatrix4fv(this.u.vp,false,vp);
+    gl.uniform3fv(this.u.eye,eye);
+    gl.uniform1i(this.u.crt,crt);
+    gl.uniform1i(this.u.tex,0);
+    return vp;
+  }
+
+  draw() {
+    const gl = this.gl, u = this.u, a = this.a;
+    const draw = ({mesh,matrix,paint}) => {
+      const m = mesh.material;
+      gl.uniformMatrix4fv(u.world,false,matrix);
+      gl.uniform4fv(u.color,m.color);
+      gl.uniform3fv(u.emissive,m.emissive || [0,0,0]);
+      gl.uniform1i(u.paint,paint);
+      gl.uniform1i(u.textured,Boolean(mesh.texture));
+      if (mesh.texture) gl.bindTexture(gl.TEXTURE_2D,mesh.texture);
+      this.attribute(a.position,mesh.p,3); this.attribute(a.normal,mesh.n,3); this.attribute(a.uv,mesh.uv,2);
+      gl.drawArrays(gl.TRIANGLES,0,mesh.count);
+    };
+    this.opaque.forEach(draw);
+    const distance = item => V.length(V.sub(this.eye,[item.matrix[12],item.matrix[13],item.matrix[14]]));
+    this.alpha.sort((a,b) => distance(b)-distance(a));
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+    gl.depthMask(false);
+    this.alpha.forEach(draw);
+    gl.depthMask(true);
+    gl.disable(gl.BLEND);
+  }
+}
+
+class Geometry {
+  constructor() { this.p = []; this.n = []; this.uv = []; }
+  triangle(a,b,c, uv = [[0,0],[0,0],[0,0]]) {
+    const n = V.unit(V.cross(V.sub(b,a),V.sub(c,a)));
+    this.p.push(...a,...b,...c); this.n.push(...n,...n,...n); this.uv.push(...uv.flat());
+  }
+  quad(a,b,c,d) {
+    this.triangle(a,b,c,[[0,0],[1,0],[1,1]]);
+    this.triangle(a,c,d,[[0,0],[1,1],[0,1]]);
+  }
+  beam(a,b,width,depth = width) {
+    const f = V.unit(V.sub(b,a));
+    const r = V.scale(V.unit(V.cross(Math.abs(f[1]) > .95 ? [1,0,0] : UP,f)),width/2);
+    const u = V.scale(V.cross(f,V.unit(r)),depth/2);
+    const corners = p => [V.add(V.add(p,r),u),V.add(V.sub(p,r),u),V.sub(V.sub(p,r),u),V.sub(V.add(p,r),u)];
+    const s = corners(a), e = corners(b);
+    for (let i=0;i<4;i++) this.quad(s[i],s[(i+1)%4],e[(i+1)%4],e[i]);
+    this.quad(...s); this.quad(...e);
+  }
+  cylinder(a,b,radius,steps = 20,r2 = radius) {
+    const f = V.unit(V.sub(b,a)), r = V.unit(V.cross(Math.abs(f[1]) > .95 ? [1,0,0] : UP,f));
+    const u = V.cross(f,r);
+    const offset = t => V.add(V.scale(r,Math.cos(t)),V.scale(u,Math.sin(t)));
+    for (let i=0;i<steps;i++) {
+      const p=offset(i/steps*Math.PI*2), q=offset((i+1)/steps*Math.PI*2);
+      const c=V.add(a,V.scale(p,radius)), d=V.add(a,V.scale(q,radius));
+      const e=V.add(b,V.scale(q,r2)), g=V.add(b,V.scale(p,r2));
+      this.quad(c,d,e,g); this.triangle(a,c,d); this.triangle(b,e,g);
+    }
+  }
+  disc() {
+    for (let i=0;i<32;i++) {
+      const p = n => [Math.cos(n*Math.PI/16),Math.sin(n*Math.PI/16),0];
+      this.triangle([0,0,0],p(i),p(i+1));
+    }
+  }
+}
+
+function shape(renderer, color, fill, texture = null, emissive = null) {
+  const g = new Geometry();
+  fill(g);
+  return renderer.primitive(new Float32Array(g.p),new Float32Array(g.n),new Float32Array(g.uv),
+    {color,blend:color[3]<1,emissive},texture);
+}

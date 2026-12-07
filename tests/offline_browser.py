@@ -1,0 +1,608 @@
+"""Run with Python Playwright and its Chromium installed."""
+from pathlib import Path
+import json
+
+from playwright.sync_api import sync_playwright
+
+FILE = Path(__file__).resolve().parents[1] / 'index.html'
+GAME = FILE.as_uri() + '?verify&seed=777'
+
+CORE = r"""() => {
+  const g=positionFiring, c=g.cabin, r=g.renderer;
+  const check=(ok,message)=>{if(!ok)throw Error(message);};
+  const close=(a,b,tol=1e-6)=>Math.abs(a-b)<tol;
+  const sounds={alert:0,shot:0,impact:0,lines:[],playFrameBlock(){this.alert++},
+    playBrowningShot(){this.shot++},playExplosion(){this.impact++},radioCall(s){this.lines.push(s)}};
+  const setAim=(m,yaw,pitch)=>{
+    const a=m.guns[m.side];
+    m.command=[radians(yaw),radians(pitch)];
+    [a.yaw,a.pitch]=m.command; a.yawRate=a.pitchRate=0;
+    return a;
+  };
+
+  const models=[];
+  for (const el of document.querySelectorAll('.tab-btn')) {
+    el.click();
+    const asset=r.model(g.key);
+    const blade=asset.items.find(i=>i.name.includes('blade0')).mesh;
+    const modelAt=t=>{
+      r.begin([0,4,24],V.unit([0,-4,-24]),UP,g.crt,t,true);
+      r.queueModel(asset,AIRCRAFT_ROOT,t);
+      return [...r.opaque,...r.alpha].find(i=>i.mesh===blade).matrix;
+    };
+    check(modelAt(0).some((value,i)=>!close(value,modelAt(.18)[i])),'stationary propeller '+g.key);
+    g.render();
+    check(r.gl.getError()===0,'WebGL failure '+g.key);
+    models.push([g.key,asset.rotors.length]);
+  }
+  check(models.map(m=>m[1]).join(',')==='1,1,1,1,4,4','rotor counts');
+  check(!document.querySelector('input[type=file]'),'importer present');
+  $('btn-toggle-camo').click(); g.render();
+  check(g.crt && $('game-wrap').classList.contains('crt') && r.gl.getError()===0,'CRT');
+
+  const reports=[];
+  const contacts=new Mission(c,{...sounds,radioCall(text,options){reports.push({text,...options});}},777);
+  const [first,sibling,escortReport]=contacts.radio;
+  check(first.enemyClips?.length===2 && sibling.enemyClips?.length===2 && !escortReport.enemyClips,
+    'only enemy contact calls use the shouted recordings');
+  check(first.enemyClips.every(clip=>RADIO_VOICES[clip]) &&
+    first.enemyClips[0].endsWith('-FW190-2') && first.enemyClips[1].includes('bearing-'),
+    'shouted contact includes count, fighter type, clock and altitude');
+  contacts.broadcast(first);
+  check(reports[0].enemyClips===first.enemyClips,'mission routes incoming enemy audio to radio');
+  for(let cry=0;cry<3;cry++) for(const key of ['FW190','BF109']) for(let count=1;count<=4;count++) {
+    check(RADIO_VOICES[`contact-approach-${cry}-${key}-${count}`],'missing size/type call');
+  }
+  for(let hour=1;hour<=12;hour++) for(const height of ['low','level','high']) {
+    check(RADIO_VOICES[`contact-bearing-${hour}-${height}`],'missing bearing/altitude call');
+  }
+
+  const measured=[];
+  for (const s of c.stations) {
+    const [min,max,low,high]=s.opening, start=[s.side*.2,.32,0];
+    const wallAt=(z,y=.32)=>c.windowCollider.hit([start[0],y,z],[s.side*1.4,y,z]);
+    check(!wallAt(min+.002) && !wallAt(max-.002),'opening interior');
+    check(wallAt(min-.002) && wallAt(max+.002),'opening edges');
+    check(wallAt((min+max)/2,low-.002) && wallAt((min+max)/2,high+.002),'sill/lintel');
+    check(close(min,s.side>0?.05:-1.15) && close(max,s.side>0?1.25:.05),'game Z coordinates');
+    check(c.blocked(c.gun(s,0,radians(-19.9)))?.name==='frame','physical sill');
+    check(!c.blocked(c.gun(s,0,0)),'neutral bore');
+    let beltPaths=0;
+    const dirs=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
+    for (const yaw of [-20,-15,-10,-5,0,5,10,15,20]) for (const pitch of [-20,-15,-10,-5,0,5,10,15,20]) {
+      for (const kick of [0,.035]) {
+        const gun=c.gun(s,radians(yaw),radians(pitch),kick);
+        const feed=transform(gun.rotation,V.add(s.rig.feed,[0,0,kick]));
+        const route=beltRoute(feed,s.rig.supply,65).points.map(p=>transform(s.toGame,p));
+        for (const [i,p] of route.entries()) {
+          check(p[1]-.095>-.398,'belt crosses floor');
+          for (const d of dirs) check(!c.windowCollider.hit(p,V.add(p,V.scale(d,.095))),'belt crosses wall');
+          if (i) check(!c.windowCollider.hit(route[i-1],p),'belt route crosses shell');
+        }
+        beltPaths++;
+      }
+    }
+    measured.push({side:s.side,opening:[min,max],beltPaths});
+  }
+
+  const hits=[];
+  for(const side of [1,-1]) for(const dt of [1/120,.125]) {
+    const lock=new Mission(c,sounds,777);
+    lock.side=side;
+    const gun=setAim(lock,0,-19.9);
+    const ammo=lock.ammo;
+    const alerts=sounds.alert;
+    lock.trigger(true);
+    for(let i=0;i<40;i++)lock.trigger(true);
+    check(sounds.alert===alerts+1 && lock.warning.includes('MOLDURA'),'single lock alert');
+    check(lock.ammo===ammo && !lock.bullets.length && !gun.belt && !gun.cases.length && !gun.heat,'blocked shot created effects');
+    lock.trigger(false);
+
+    const m=new Mission(c,sounds,777);
+    m.side=side;
+    const running=setAim(m,-side*19.9,3);
+    check(!c.blocked(c.gun(c.get(side),running.yaw,running.pitch)),'wing test alignment intersects frame');
+    m.trigger(true);
+    check(m.ammo===599 && running.belt===1 && running.cases.length===1 && running.flash && running.recoil,
+      'accepted shot effects');
+    check(!m.guns[-side].belt && m.bullets.length===1,'inactive Browning moved');
+    for(let i=0;i<12 && m.bullets.length;i++) m.updateProjectiles(dt);
+    check(!m.bullets.length && m.integrity===97 && m.shake>0 && m.lastImpact.name.includes('wing'),'continuous wing impact');
+    const phase=running.belt;
+    for(let i=0;i<90;i++)m.advanceGun(STEP,false);
+    check(running.belt===phase && !running.flash && !running.cases.length && !running.recoil,'idle Browning effects');
+    hits.push([side,dt,m.lastImpact.name]);
+  }
+
+  const alarms=[];
+  const hot=new Mission(c,{...sounds,radioCall(text,options){alarms.push({text,...options});}},777);
+  hot.jamRandom=()=>1;
+  const starboard=hot.guns[1], port=hot.guns[-1];
+  const stepHeat=(fire=true)=>{
+    hot.time+=STEP;
+    hot.advanceGun(STEP,false);
+    hot.trigger(fire);
+  };
+  while (!starboard.overheated && hot.time<8) stepHeat();
+  check(starboard.overheated && starboard.heat===1 && alarms.length===1 && alarms[0].alarm==='overheat',
+    'sustained fire overheats and immediately requests the voice alarm');
+  const heatAt=hot.time, ammo=hot.ammo, belt=starboard.belt;
+  for(let i=0;i<130;i++) stepHeat();
+  check(hot.warning===OVERHEAT_LOCK && hot.ammo===ammo && starboard.belt===belt &&
+    alarms.length===1 && hot.time<hot.radioUntil,'held trigger stays locked without repeated alarms');
+  hot.beginCross();
+  for(let i=0;i<222;i++) stepHeat(false);
+  check(hot.side===-1 && !hot.cross && starboard.overheated && port.heat===0,'independent station cooling');
+  stepHeat();
+  check(port.belt===1 && port.heat>0 && hot.ammo===ammo-1,'other station remains usable');
+  while (starboard.overheated && hot.time<heatAt+8) stepHeat(false);
+  const cooledAfter=hot.time-heatAt;
+  check(!starboard.overheated && starboard.heat<=HEAT_READY && cooledAfter>5.8 && cooledAfter<6.1,
+    'thermal lock clears at the safe threshold');
+  hot.beginCross();
+  for(let i=0;i<222;i++) stepHeat(false);
+  stepHeat();
+  check(starboard.belt===belt+1 && alarms.length===1,'cooled Browning fires again');
+
+  const jamAlarms=[];
+  const jammed=new Mission(c,{...sounds,radioCall(text,options){jamAlarms.push({text,...options});}},777);
+  const jamGun=jammed.guns[1], goodGun=jammed.guns[-1];
+  const transfer=(fire)=>{
+    jammed.beginCross(fire);
+    for(let i=0;i<222;i++) jammed.advanceGun(STEP,false);
+  };
+  jammed.jamRandom=()=>.01;
+  jammed.trigger(true);
+  check(jamGun.belt===1 && !jamGun.jam,'same roll passes with a cool gun');
+  jammed.bullets=[];
+  jammed.fireCooldown=0;
+  jamGun.heat=.85;
+  const jamAmmo=jammed.ammo;
+  jammed.trigger(true);
+  for(let i=0;i<120;i++) jammed.trigger(true);
+  check(jammed.warning===JAM_RELEASE_LOCK && jammed.telemetry.jams===1 && jamAlarms.length===1 && jamAlarms[0].alarm==='jam' &&
+    jammed.ammo===jamAmmo && jamGun.belt===1 && !jammed.bullets.length,
+    'jam failure produces one alert and no shot');
+  jammed.jamRandom=()=>1;
+  transfer(true);
+  jammed.trigger(false);
+  transfer(false);
+  check(jamGun.jam==='release' && jammed.side===1,'switching away with the trigger held fails');
+  jammed.trigger(false);
+  jammed.trigger(true);
+  check(jamGun.jam==='switch' && jammed.warning===JAM_TRANSFER_LOCK && jammed.ammo===jamAmmo,
+    'trigger release alone does not clear the jam');
+  transfer(false);
+  check(jamGun.jam==='return' && jammed.side===-1 && !goodGun.jam,'jam stays with the departed post');
+  jammed.trigger(true);
+  check(goodGun.belt===1 && jammed.ammo===jamAmmo-1,'the second gun is usable');
+  jammed.beginCross(false);
+  for(let i=0;i<110;i++) jammed.advanceGun(STEP,false);
+  check(jamGun.jam==='return','the return must finish');
+  for(let i=110;i<222;i++) jammed.advanceGun(STEP,false);
+  jammed.trigger(true);
+  check(!jamGun.jam && jamGun.belt===2 && jammed.ammo===jamAmmo-2,'return to the affected post clears the jam');
+  check(jamAlarms.length===1,'jam call plays once for the entire sequence');
+
+  const aiJam=new Mission(c,sounds,777);
+  aiJam.groups=[];
+  aiJam.nextWave=1000;
+  aiJam.guns[1].jam='release';
+  for(let i=0;i<660;i++) aiJam.tick(STEP,false,true);
+  check(!aiJam.guns[1].jam && aiJam.side===1,'demo performs the same release and return sequence');
+
+  const incoming=new Mission(c,sounds,777);
+  const pos=V.add(incoming.player.pos,[20,.12,4.1]);
+  incoming.bullets=[{pos,previous:pos,vel:[-780,0,0],team:'enemy',life:1}];
+  incoming.updateProjectiles(.125);
+  check(incoming.integrity===97 && incoming.shake>0 && incoming.lastImpact.source==='enemy','enemy structure impact');
+
+  const switching=new Mission(c,sounds,777);
+  setAim(switching,58,0);
+  switching.tick(STEP,false,false);
+  check(switching.cross,'58 degree command');
+  for(let i=1;i<221;i++){switching.advanceGun(STEP,false);switching.trigger(true);}
+  check(switching.cross && switching.side===-1 && switching.ammo===600,'crossing duration or lock');
+  switching.advanceGun(STEP,false);
+  check(!switching.cross && close(222*STEP,CROSS_TIME),'1.85 second transfer');
+
+  const measuredFlight=[];
+  for(const [key,p] of Object.entries(FLIGHT)) {
+    const [height,tas]=p.speed.reduce((a,b)=>a[1]>b[1]?a:b);
+    const a=aircraft('flight',key,[0,height,0],0,tas*.85);
+    const hold=(x,y)=>[x,y,a.pos[2]+20000];
+    for(let i=0;i<30/STEP;i++)fly(a,hold(0,height),300,STEP);
+    check(close(a.speed,tas) && close(a.pos[1],height),'level TAS '+key);
+    const first={...a};
+    fly(a,hold(100000,height+11000),0,STEP);
+    check(close((first.speed-a.speed)/STEP,p.brake) &&
+      close(Math.abs(a.roll)/STEP,radians(p.roll)),'brake / roll rate '+key);
+    check(close(a.yaw/STEP,a.speed/turnRadius(a.speed,a.roll)),'turn radius '+key);
+
+    const mark=p.climb.reduce((a,b)=>a[1]>b[1]?a:b);
+    const climb=aircraft('flight',key,[0,mark[0],0],0,tas*.74);
+    climb.climb=mark[1];
+    fly(climb,[0,p.ceiling+3000,10000],tas,STEP);
+    check(close(climb.climb,mark[1]),'rated climb '+key);
+    const ceiling=aircraft('ceiling',key,[0,p.ceiling-.002,0],0,tas*.75);
+    ceiling.climb=.508;
+    fly(ceiling,[0,p.ceiling+3000,10000],tas,STEP);
+    check(ceiling.pos[1]<=p.ceiling+1e-8,'ceiling '+key);
+    const diving=aircraft('dive',key,[0,5000,0],0,tas*.74);
+    diving.climb=-p.descent;
+    fly(diving,[0,0,10000],tas,STEP);
+    check(close(diving.climb,-p.descent),'descent '+key);
+    const stall=aircraft('stall',key,[0,5000,0],0,tas*.78);
+    for(let i=0;i<30/STEP;i++)fly(stall,[0,5000,stall.pos[2]+10000],0,STEP);
+    check(close(stall.speed,stallSpeed(p,5000,0)*1.045),'stall floor '+key);
+    measuredFlight.push([key,height,Number(first.speed.toFixed(2)),mark[0],Number(climb.climb.toFixed(3))]);
+  }
+
+  const escort=[];
+  for(const size of [2,3,4]) {
+    const m=new Mission(c,sounds,100);
+    m.groups=[];m.wave=size-2;m.spawnWave(size);
+    m.assignEscorts();
+    check(m.groups.every(g=>g.members.length===size) && m.groups[0].side!==m.groups[1].side,'bilateral group size');
+    check(new Set(m.escorts.map(e=>e.protected)).size===2 && m.escorts.every(e=>e.target),'escort split');
+    m.groups.forEach(g=>{g.stage='regroup';});
+    for (const escort of m.escorts) escort.pursuitUntil=m.time-1;
+    m.assignEscorts();
+    check(m.escorts.every(e=>e.mode==='return' && !e.target),'escort returns');
+    escort.push([size,m.groups.map(g=>g.tactic)]);
+  }
+
+  // Actual projectile crossings against each wingman, with an unhit lead bomber.
+  for (const wing of incoming.wingmen) {
+    const start=V.add(wing.pos,[27,0,0]);
+    incoming.bullets=[{pos:start,previous:start,vel:[-630,0,0],team:'enemy',life:1}];
+    incoming.updateProjectiles(.13);
+    check(wing.hp===96 && incoming.integrity===97,'enemy round hits '+wing.id);
+  }
+
+  const points=new Mission(c,sounds,777);
+  const firstEnemy=points.enemies[0];
+  points.spawnWave();
+  const secondEnemy=points.enemies.find(a=>a.spawnWave===2);
+  const shot=(target,team,count=1)=>{
+    const start=V.add(target.pos,[23,0,0]);
+    points.bullets=Array.from({length:count},()=>({pos:start,previous:start,vel:[-600,0,0],team,life:1}));
+    points.updateProjectiles(.065);
+  };
+  const wing=points.wingmen[0], escortCraft=points.escorts[0];
+  wing.hp=4;
+  shot(wing,'enemy',2);
+  check(points.score===-200 && points.wingLosses===1,'wing penalty once, even below zero');
+  shot(escortCraft,'enemy',1);
+  check(points.escortLosses===0 && points.score===-200,'damage alone does not reduce score');
+  shot(escortCraft,'enemy',2);
+  check(escortCraft.hp===0 && points.score===-300 && points.escortLosses===1,'escort penalty once');
+  points.assignEscorts();
+  check(points.escorts[1].target?.hp>0 || points.escorts[1].mode!=='intercept','surviving escort still assigned');
+
+  firstEnemy.pos=firstEnemy.previous=[160,MISSION_ALTITUDE+32,138];
+  secondEnemy.pos=secondEnemy.previous=[-155,MISSION_ALTITUDE+35,155];
+  shot(firstEnemy,'player');
+  check(firstEnemy.hp===1 && points.kills===0 && points.hitPoints===25 && points.score===-275,
+    'nonlethal gunner hit counts at the target spawn wave');
+  shot(firstEnemy,'player',2);
+  check(firstEnemy.hp===0 && points.kills===1 && points.killPoints===100 && points.hitPoints===25,
+    'killing shot does not also award a hit');
+  shot(secondEnemy,'escort');
+  check(secondEnemy.hp===1 && points.hitPoints===75 && points.escortKills===0,
+    'nonlethal escort hit scales by wave');
+  shot(secondEnemy,'escort');
+  check(secondEnemy.hp===0 && points.escortKills===1 && points.killPoints===300 &&
+    points.hitPoints===75 && points.lossPoints===300 && points.score===75,'score breakdown');
+
+  const e=new Mission(c,sounds,777);
+  e.groups=[];
+  for(let i=0;i<600;i++)e.flyBomberElement(STEP);
+  check(e.evasion.count===0 && Math.abs(e.player.roll)<1e-7,'quiet formation holds course');
+  const attack=aircraft('front-test','FW190',[e.player.pos[0]+150,e.player.pos[1]+8,e.player.pos[2]+680],
+    Math.atan2(-150,-680),155);
+  e.groups=[{stage:'attack',members:[attack],tactic:'head-on',target:e.player}];
+  let peakBank=0, steepest=0, formationError=0, minSpacing=Infinity;
+  const startAltitude=e.player.pos[1];
+  for(let i=0;i<55/STEP;i++) {
+    e.time+=STEP;
+    e.flyBomberElement(STEP);
+    if(e.evasion.count) e.groups=[];
+    peakBank=Math.max(peakBank,Math.abs(e.player.roll));
+    steepest=Math.min(steepest,e.player.climb);
+    for (const wing of e.wingmen) {
+      const p=V.add(e.player.pos,formationOffset(e.player.yaw,wing.slot));
+      formationError=Math.max(formationError,V.length(V.sub(p,wing.pos)));
+      minSpacing=Math.min(minSpacing,V.length(V.sub(e.player.pos,wing.pos)));
+    }
+    check(e.player.speed>=stallSpeed(FLIGHT.B17G,e.player.pos[1],e.player.roll),'maneuver stall margin');
+  }
+  check(e.evasion.count===1 && !e.evasion.order && peakBank<=radians(18)+1e-8 &&
+    steepest< -2 && steepest>=-4.3-1e-8,'shallow coordinated evasive turn');
+  check(Math.abs(e.player.yaw)<radians(10) && Math.abs(e.player.pos[1]-startAltitude)<1.5,
+    'bomber regains route and altitude');
+  check(formationError<38 && minSpacing>63,'evasive formation spacing');
+
+  const demo=new Mission(c,sounds,281), modes=new Set(), targets=new Set();
+  let enemyTracers=0, escortTracers=0;
+  for(let i=0;i<120*540 && demo.integrity;i++) {
+    demo.tick(STEP,false,true);
+    demo.escorts.forEach(a=>modes.add(a.mode));
+    demo.groups.forEach(a=>targets.add(a.target.id));
+    enemyTracers=demo.telemetry.enemyTracers;
+    escortTracers=demo.telemetry.escortTracers;
+  }
+  check(demo.kills>0 && demo.escortKills>0 && demo.telemetry.playerHits>0 && demo.telemetry.missed>0,'demo hits and misses');
+  check(demo.wave>=4 && modes.size===3,'progressive groups and escort state changes');
+  check(targets.size===3 && demo.telemetry.wingHits>0,'all bombers attacked');
+  check(enemyTracers>0 && escortTracers>0,'fighters actually fire both tracer types');
+  check(sounds.lines.some(line=>CELEBRATIONS.some(c=>line===c[0])),'kill callout');
+  check(demo.integrity===0,'natural mission end');
+
+  // Read real WebGL pixels through the starboard window for both colors.
+  g.crt=false;
+  g.start(false);
+  const m=g.mission, base=m.player.pos;
+  const dot=(x,y,z)=>V.add(base,[x,y,z]);
+  const inbound=aircraft('tracer-enemy','BF109',dot(150,0,8),-Math.PI/2,148);
+  const outbound=aircraft('tracer-escort','P51D',dot(72,3,-9),Math.PI/2,148);
+  const targetA=aircraft('aim-a','B17G',dot(2,0,8),0,0);
+  const targetB=aircraft('aim-b','FW190',dot(230,3,-9),0,0);
+  m.pilotShot(inbound,targetA,'enemy');
+  m.pilotShot(outbound,targetB,'escort');
+  m.updateProjectiles(.08);
+  g.render();
+  const gl=r.gl, pixels=new Uint8Array(g.canvas.width*g.canvas.height*4);
+  gl.readPixels(0,0,g.canvas.width,g.canvas.height,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+  let orange=0, blue=0;
+  for(let i=0;i<pixels.length;i+=4) {
+    const [red,green,b]=pixels.subarray(i,i+3);
+    if(red>236 && green>65 && green<170 && b<70) orange++;
+    if(b>244 && red<163 && green>185) blue++;
+  }
+  check(orange>5 && blue>5,'rendered fighter tracer pixels '+orange+'/'+blue);
+  const hudText=[];
+  const fill=g.ctx.fillText.bind(g.ctx);
+  g.ctx.fillText=(text,...args)=>{hudText.push(text);fill(text,...args);};
+  m.player.speed=95; m.player.yaw=radians(-21); m.verticalIndication=-3.1;
+  g.render();
+  g.ctx.fillText=fill;
+  check(hudText.includes('PONTOS 0'),'live score on HUD');
+  check(['AIR SPEED','MPH','339° T','1000 FT/MIN','RADS','1 / 2 / 3','CALOR BOR.','CALOR BOM.'].every(label=>hudText.includes(label)),
+    'drawn dials, units and reticle scale');
+  const mounted=r.opaque.filter(i=>i.mesh===c.rearSight);
+  const posts=r.opaque.filter(i=>i.mesh===c.frontSight);
+  check(mounted.length===2 && posts.length===2 && mounted.every((item,j)=>item.matrix===posts[j].matrix),
+    'rear ring and front post share both gun poses');
+  m.guns[1].yaw=radians(13); m.guns[1].recoil=.035;
+  g.render();
+  const moved=r.opaque.find(i=>i.mesh===c.rearSight);
+  check(moved.matrix.some((v,j)=>v!==mounted[0].matrix[j]),'physical ring moves with gun');
+  const horizon=document.createElement('canvas');
+  horizon.width=horizon.height=100;
+  const face=horizon.getContext('2d');
+  face.translate(50,50);
+  const color=(x,y)=>face.getImageData(50+x,50+y,1,1).data[0];
+  horizonDial(face,0,.30);
+  check(color(31,0)>color(-31,0),'bank moves horizon opposite the aircraft');
+  horizonDial(face,.20,0);
+  const ascent=color(31,8);
+  horizonDial(face,-.20,0);
+  check(ascent<color(31,8),'pitch moves horizon beneath the aircraft when climbing');
+  g.mission=points;
+  g.finish();
+  const summary=$('go-stats').innerText;
+  check(summary.includes('PERDAS · ALA 1 · ESCOLTA 1') && summary.includes('ABATES +300 · ACERTOS +75') && summary.includes('PENALIDADES −300') &&
+    summary.includes('PONTOS 75'),'score breakdown on mission over');
+  g.hangar();
+
+  return {models,measured,hits,measuredFlight,escort,tracerPixels:{orange,blue},
+    overheat:{seconds:heatAt,cooldown:cooledAfter,alarms:alarms.length},
+    jams:{tested:jammed.telemetry.jams,cleared:!jamGun.jam},
+    formation:{peakBank,steepest,formationError,minSpacing},
+    demo:{wave:demo.wave,kills:demo.kills,escortKills:demo.escortKills,score:demo.score,
+      time:Math.round(demo.time),targets:[...targets],...demo.telemetry}};
+}"""
+
+CONTROLS = r"""() => {
+  const g=positionFiring;
+  const check=(ok,message)=>{if(!ok)throw Error(message);};
+  let now=0;
+  g.render=()=>{}; // The core run already exercises WebGL, this drives synthetic wall time.
+  const tick=ms=>{now+=ms;g.frame(now);};
+  tick(0); tick(19999);
+  check(g.state==='hangar','early idle demo');
+  window.dispatchEvent(new Event('pointermove'));
+  tick(1000);
+  Object.defineProperty(document,'visibilityState',{configurable:true,get:()=>'hidden'});
+  document.dispatchEvent(new Event('visibilitychange'));
+  tick(42000);
+  check(g.state==='hangar' && g.idle===1,'hidden time counted');
+  Object.defineProperty(document,'visibilityState',{configurable:true,get:()=>'visible'});
+  document.dispatchEvent(new Event('visibilitychange'));
+  tick(0); tick(18999);
+  check(g.state==='hangar','early visible idle demo');
+  tick(1);
+  check(g.state==='demo','20 second demo');
+  const key=(type,code)=>window.dispatchEvent(new KeyboardEvent(type,{code,cancelable:true}));
+  key('keydown','KeyH'); key('keydown','KeyM');
+  check(g.state==='demo','M demo');
+  key('keydown','KeyH'); $('btn-demo').click();
+  check(g.state==='demo','demo button');
+  key('keydown','KeyH');
+  g.start(false);
+  const m=g.mission;
+  g.canvas.dispatchEvent(new PointerEvent('pointermove',{pointerType:'mouse',clientX:innerWidth*.55,clientY:innerHeight*.5,bubbles:true}));
+  check(m.command[0]>0,'mouse fallback');
+  const initial=m.command[0];
+  Object.defineProperty(document,'pointerLockElement',{configurable:true,value:g.canvas});
+  g.canvas.dispatchEvent(new PointerEvent('pointermove',{pointerType:'mouse',movementX:-17,bubbles:true}));
+  check(m.command[0]<initial,'locked mouse relative movement');
+  delete document.pointerLockElement;
+  key('keydown','KeyA'); tick(60); key('keyup','KeyA');
+  check(m.command[0]<initial,'keyboard aim');
+  key('keydown','Space');tick(90);key('keyup','Space');
+  check(m.ammo<600,'keyboard fire');
+  key('keydown','KeyQ');
+  check(m.cross,'Q');
+  for(let i=0;i<16;i++)tick(125);
+  check(!m.cross && m.side===-1,'cross at 8 simulated FPS');
+
+  const buttons=Array.from({length:17},()=>({pressed:false,value:0}));
+  const device={buttons,axes:[.8,0],connected:true,index:0};
+  Object.defineProperty(navigator,'getGamepads',{configurable:true,value:()=>[device]});
+  const before=m.command[0];
+  tick(125);
+  check(m.command[0]>before,'left gamepad stick');
+  device.axes[0]=0; m.command=[0,0];
+  const previousAmmo=m.ammo;
+  buttons[6].value=.7;
+  tick(125);
+  check(m.ammo<previousAmmo,'LT');
+  const afterLeft=m.ammo;
+  buttons[6].value=0; buttons[7].pressed=true;
+  tick(125);
+  check(m.ammo<afterLeft,'RT');
+  device.connected=false;
+  const afterRight=m.ammo;
+  tick(125);
+  check(!g.padFire && m.ammo===afterRight,'gamepad disconnect stopped fire');
+  device.connected=true; buttons[7].pressed=false;
+  for(let button=0;button<4;button++) {
+    buttons[button].pressed=true; tick(125);
+    check(m.cross,'gamepad face button '+button);
+    for(let i=0;i<17;i++)tick(125);
+    check(!m.cross,'held gamepad face button repeated '+button);
+    buttons[button].pressed=false;tick(125);
+  }
+
+  const affected=m.guns[m.side];
+  affected.jam='release';
+  key('keydown','Space');
+  key('keyup','Space');
+  key('keydown','KeyQ');
+  key('keyup','KeyQ');
+  check(affected.jam==='switch' && m.cross,'Q sees a trigger release between rendered frames');
+  for(let i=0;i<16;i++)tick(125);
+  key('keydown','KeyQ');
+  key('keyup','KeyQ');
+  for(let i=0;i<16;i++)tick(125);
+  check(!affected.jam,'keyboard return clears the jam');
+
+  m.damageStructure(100,{name:'test'},'enemy'); tick(125);
+  check(g.state==='over' && $('gameover-screen').style.display==='flex','mission over');
+  $('btn-go-retry').click();
+  check(g.state==='play' && g.mission.integrity===100 && g.mission.ammo===600 && g.mission.score===0,'retry');
+
+  const radio={spoken:0,canceled:0,voices:[],getVoices(){return this.voices},
+    cancel(){this.canceled++},speak(){this.spoken++}};
+  Object.defineProperty(window,'speechSynthesis',{configurable:true,value:radio});
+  window.SpeechSynthesisUtterance=class {};
+  const sound=new SoundEngine();
+  let clicks=0;
+  sound.playRadioSquelch=()=>{clicks++;};
+  sound.radioCall('Bogey down!');
+  check(!radio.spoken && clicks===1,'unavailable voice fallback');
+  radio.voices=[{lang:'en-US',localService:false}];
+  sound.radioCall('Bandits!');
+  check(!radio.spoken && clicks===2,'offline voice fallback');
+  radio.voices=[{lang:'en-US',localService:true}];
+  sound.radioCall('I got him!');
+  check(radio.spoken===1 && clicks===3,'voice on');
+  $('voice-control').click();
+  check(!g.sound.voice && $('voice-control').textContent==='VOZ: OFF','voice button');
+  sound.setVoice(false);
+  sound.radioCall('You got him!');
+  check(radio.canceled>0 && radio.spoken===1 && clicks===4,'voice off keeps clicks');
+  sound.endRadio();
+  return 'hangar, demo timers, keyboard, mouse, gamepad, restart and radio';
+}"""
+
+
+def main():
+    with sync_playwright() as p:
+        browser = p.chromium.launch(args=[
+            '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
+            '--autoplay-policy=no-user-gesture-required',
+        ])
+        context = browser.new_context(offline=True, viewport={'width': 1152, 'height': 720})
+        page = context.new_page()
+        errors, requests = [], []
+        page.on('pageerror', lambda error: errors.append(str(error)))
+        page.on('request', lambda request: requests.append(request.url) if request.url.startswith(('http:', 'https:')) else None)
+        page.add_init_script('window.requestAnimationFrame = () => 0')
+        page.goto(GAME)
+        print(json.dumps(page.evaluate(CORE), indent=2))
+        print(page.evaluate(CONTROLS))
+        audio = page.evaluate("""async () => {
+          const sound = new SoundEngine();
+          sound.ctx = new OfflineAudioContext(1, 8192, 48000);
+          sound.master = sound.ctx.createGain();
+          sound.master.connect(sound.ctx.destination);
+          sound.playFrameBlock();
+          const data = (await sound.ctx.startRendering()).getChannelData(0);
+          return data.some(value => Math.abs(value) > .025);
+        }""")
+        assert audio, 'Frame alert did not produce a Web Audio signal'
+        print('Web Audio warning signal')
+        alarm = page.evaluate("""async () => {
+          Object.defineProperty(window,'speechSynthesis',{configurable:true,value:undefined});
+          async function render(options,enabled) {
+            const sound = new SoundEngine();
+            sound.ctx = new OfflineAudioContext(1, 240000, 48000);
+            sound.master = sound.ctx.createGain();
+            sound.master.connect(sound.ctx.destination);
+            sound.setVoice(enabled);
+            sound.playRadioSquelch = () => {};
+            sound.playFrameBlock = () => {};
+            const duration=sound.radioCall('Test call',options);
+            const samples = (await sound.ctx.startRendering()).getChannelData(0);
+            if (enabled && options.enemyClips) {
+              let offset=.10;
+              for (const key of options.enemyClips) {
+                const count=atob(RADIO_VOICES[key]).length/2;
+                if (!samples.subarray(Math.ceil(offset*48000),Math.floor((offset+count/12000)*48000))
+                    .some(value=>Math.abs(value)>.10)) throw Error('Inaudible call fragment '+key);
+                offset+=count/12000+RADIO_PHRASE_GAP;
+              }
+              if (Math.abs(duration-(offset-RADIO_PHRASE_GAP))>.0001 || duration>samples.length/48000) {
+                throw Error('Unexpected call length '+duration);
+              }
+            }
+            return samples.some(value => Math.abs(value) > .03);
+          }
+          const contact={enemyClips:['contact-approach-1-FW190-2','contact-bearing-3-level']};
+          return [await render({alarm:'overheat'},true),await render({alarm:'overheat'},false),
+            await render({alarm:'jam'},true),await render({alarm:'jam'},false),
+            await render(contact,true),await render(contact,false)];
+        }""")
+        assert alarm == [True,False,True,False,True,False], 'Embedded voices must work offline and follow VOZ'
+        print('Embedded overheat, jam and enemy voices rendered offline and respected VOZ')
+        assert not errors and not requests, (errors, requests)
+        mobile = browser.new_page(offline=True, has_touch=True, is_mobile=True, viewport={'width': 390, 'height': 844})
+        mobile.add_init_script('window.requestAnimationFrame = () => 0')
+        mobile.goto(GAME)
+        mobile.tap('#btn-start')
+        mobile.evaluate("positionFiring.render=()=>{}; positionFiring.frame(0)")
+        mobile.tap('#touch-switch')
+        assert mobile.evaluate('Boolean(positionFiring.mission.cross)')
+        mobile.evaluate("for(let t=125;t<2200;t+=125)positionFiring.frame(t)")
+        cdp = mobile.context.new_cdp_session(mobile)
+        box = mobile.locator('#touch-fire').bounding_box()
+        cdp.send('Input.dispatchTouchEvent', {
+            'type': 'touchStart', 'touchPoints': [{'x': box['x'] + box['width']/2, 'y': box['y'] + box['height']/2}]
+        })
+        mobile.evaluate('positionFiring.frame(2325)')
+        assert mobile.evaluate('positionFiring.mission.ammo < 600')
+        cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
+        assert mobile.evaluate('!positionFiring.touchFire')
+        cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': 170, 'y': 380}]})
+        cdp.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': [{'x': 205, 'y': 389}]})
+        cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
+        assert mobile.evaluate('positionFiring.mission.command[0] > 0')
+        print('Mobile touch aim, fire and crossing')
+        browser.close()
+
+
+if __name__ == '__main__':
+    main()
