@@ -1,8 +1,12 @@
 const URL_OPTIONS = new URLSearchParams(location.search);
 const RING_RAD = .035; // Small-angle approximation to the period 35-mil reference.
-const SIDE_NAME = {'1':'BORESTE 090°','-1':'BOMBORDO 270°',0:'CAUDA CHEYENNE 180°'};
-const HEAT_LABEL = {'1':'CALOR BOR.','-1':'CALOR BOM.',0:'CALOR CAUDA'};
+const SIDE_NAME = {'1':'BORESTE 090°','-1':'BOMBORDO 270°',0:'CAUDA CHEYENNE 180°',
+  [CHIN_POST]:'QUEIXO BENDIX 000°',[DORSAL_POST]:'SPERRY DORSAL',[BALL_POST]:'SPERRY VENTRAL'};
+const HEAT_LABEL = {'1':'CALOR BOR.','-1':'CALOR BOM.',0:'CALOR CAUDA',
+  [CHIN_POST]:'CALOR NARIZ',[DORSAL_POST]:'CALOR SUP.',[BALL_POST]:'CALOR INF.'};
 const smooth = t => t*t*(3-2*t);
+const keepExternalPart = name => name!=='Exterior_chin_fairing' && !name.startsWith('ExteriorGun_Chin_') &&
+  !exteriorSperryPart(name);
 
 class Game {
   constructor() {
@@ -94,6 +98,9 @@ class Game {
       if (e.code==='KeyH' && !e.repeat && this.state!=='hangar') this.hangar();
       if (!this.live()) return;
       if (e.code==='KeyQ' && !e.repeat) this.mission.beginCross(this.firingInput());
+      if (e.code==='BracketLeft' || e.code==='BracketRight') {
+        if (this.changeSightRange(e.code==='BracketLeft'?-50:50)) e.preventDefault();
+      }
       if (e.code==='Space' || e.code.startsWith('Arrow')) e.preventDefault();
       this.sound.init();
       this.keys.add(e.code);
@@ -125,8 +132,12 @@ class Game {
       if (document.pointerLockElement===this.canvas) {
         this.bumpAim(e.movementX*.0027,-e.movementY*.0025);
       } else if (e.target===this.canvas && !this.awaitMouseCenter) {
-        this.mission.command=[(e.clientX/innerWidth*2-1)*radians(61),(1-e.clientY/innerHeight*2)*radians(30)];
-        if (Math.abs(this.mission.command[0])>=CROSS_LIMIT) this.awaitMouseCenter=true;
+        const side=this.mission.side;
+        const chin=side===CHIN_POST, sperry=isSperryPost(side);
+        const y=1-e.clientY/innerHeight*2;
+        this.mission.command=[(e.clientX/innerWidth*2-1)*radians(sperry?180:chin?89:61),
+          sperry?lerp(...POST_LIMITS[side][1],clamp((y+1)/2,0,1)):y*radians(chin?(y<0?49:29):30)];
+        if (!chin && !sperry && Math.abs(this.mission.command[0])>=CROSS_LIMIT) this.awaitMouseCenter=true;
       } else if (e.clientX/innerWidth>.12 && e.clientX/innerWidth<.88) this.awaitMouseCenter=false;
     });
     for (const event of ['pointerup','pointercancel']) window.addEventListener(event,e=>{
@@ -134,9 +145,10 @@ class Game {
       if (e.pointerType!=='touch') this.mouseFire=false;
     });
     this.canvas.addEventListener('wheel',e=>{
-      if (this.state!=='hangar') return;
-      e.preventDefault();
-      this.orbit[2]=clamp(this.orbit[2]*Math.exp(e.deltaY*.001),.57,2.3);
+      if (this.state==='hangar') {
+        e.preventDefault();
+        this.orbit[2]=clamp(this.orbit[2]*Math.exp(e.deltaY*.001),.57,2.3);
+      } else if (this.changeSightRange(Math.sign(e.deltaY)*50)) e.preventDefault();
     },{passive:false});
     $('touch-switch').onclick=()=>{if(this.live())this.mission.beginCross(this.firingInput());};
     const fire=$('touch-fire');
@@ -223,7 +235,18 @@ class Game {
   bumpAim(x,y) {
     const m=this.mission;
     if (m.cross) return;
-    m.command=[clamp(m.command[0]+x,-CROSS_LIMIT,CROSS_LIMIT),clamp(m.command[1]+y,-radians(35),radians(35))];
+    const chin=m.side===CHIN_POST, sperry=isSperryPost(m.side), traverse=chin?radians(89):CROSS_LIMIT;
+    const pitch=sperry?POST_LIMITS[m.side][1]:[radians(chin?-49:-35),radians(chin?29:35)];
+    const yaw=m.command[0]+x;
+    m.command=[sperry?wrapAngle(yaw):clamp(yaw,-traverse,traverse),clamp(m.command[1]+y,...pitch)];
+  }
+
+  changeSightRange(delta) {
+    const m=this.mission;
+    if (this.state!=='play' || m.cross || !isSperryPost(m.side)) return false;
+    const gun=m.guns[m.side];
+    gun.rangeYards=clamp(gun.rangeYards+delta,200,800);
+    return true;
   }
 
   pollGamepad(dt) {
@@ -285,7 +308,7 @@ class Game {
       const g=m.guns[side], sight=cabin.sightLine(side,g.yaw,g.pitch);
       const yaw=Math.atan2(sight.forward[0],sight.forward[2]);
       const pitch=Math.asin(sight.forward[1]);
-      if (side===0) return {sight,eye:sight.eye,yaw,pitch,glance:0};
+      if (!isWaistPost(side)) return {sight,eye:sight.eye,yaw,pitch,glance:0};
       // Above the pintle stop the gun stays put and the gunner looks along the skin.
       const glance=smooth(clamp((Math.abs(command[0])-GUN_LIMIT)/(CROSS_LIMIT-GUN_LIMIT),0,1));
       const s=cabin.get(side), z=V7_CABIN.waistOrigin-s.base.translation[2];
@@ -295,30 +318,32 @@ class Game {
         yaw:yaw+Math.sign(command[0])*glance*radians(aft?72:64),
         pitch:lerp(pitch,clamp(command[1]+(aft?.13:0),-.42,.50),glance)};
     };
-    const active=viewpoint(m.side,m.viewCommand);
+    const cross=m.cross;
+    const fadeTransfer=cross && (!isWaistPost(cross.from) || !isWaistPost(cross.to));
+    const progress=cross ? clamp(cross.elapsed/CROSS_TIME,0,1) : 0;
+    const midpoint=progress>=.5;
+    const active=fadeTransfer
+      ? viewpoint(midpoint?cross.to:cross.from,midpoint?[0,0]:cross.command)
+      : viewpoint(m.side,m.viewCommand);
     const {sight}=active;
     let eye=active.eye, forward=direction(active.yaw,active.pitch);
-    if (m.cross) {
-      const t=smooth(clamp(m.cross.elapsed/CROSS_TIME,0,1));
-      const from=viewpoint(m.cross.from,m.cross.command);
-      const to=viewpoint(m.cross.to,[0,0]);
+    if (cross && !fadeTransfer) {
+      const t=smooth(progress);
+      const from=viewpoint(cross.from,cross.command);
+      const to=viewpoint(cross.to,[0,0]);
       const turn=wrapAngle(to.yaw-from.yaw);
-      const viaTail=m.cross.from===0 || m.cross.to===0;
-      const walkTurn=viaTail || turn<=0 ? turn : turn-2*Math.PI;
+      const walkTurn=turn<=0 ? turn : turn-2*Math.PI;
       const pitch=lerp(from.pitch,to.pitch,t)-Math.sin(Math.PI*t)*.18;
       forward=direction(from.yaw+walkTurn*t,pitch);
-      const progress=Math.sin(Math.PI*t);
-      eye=viaTail
-        ? [lerp(from.eye[0],to.eye[0],t)-lerp(from.eye[0],to.eye[0],t)*progress,
-           lerp(from.eye[1],to.eye[1],t)-.14*progress,lerp(from.eye[2],to.eye[2],t)]
-        : V.add(V.mix(from.eye,to.eye,t),[0,.10*progress,-.18*progress]);
+      const arc=Math.sin(Math.PI*t);
+      eye=V.add(V.mix(from.eye,to.eye,t),[0,.10*arc,-.18*arc]);
     }
     const aim=V.add(sight.eye,V.scale(sight.forward,90));
-    const flutter=m.shake*(m.cross?1:active.glance), tick=m.time;
+    const flutter=m.shake*((cross && !fadeTransfer)?1:active.glance), tick=m.time;
     const jolt=[Math.sin(tick*78)*flutter*.038,Math.sin(tick*103)*flutter*.028,Math.sin(tick*83)*flutter*.017];
     const offset=V.sub(eye,jolt);
-    return {eye:transform(root,offset),forward:transform(root,forward,0),up:transform(root,UP,0),
-      reticle:transform(root,aim)};
+    return {eye:transform(root,offset),forward:transform(root,forward,0),up:transform(root,sight.up??UP,0),
+      reticle:transform(root,aim),fade:fadeTransfer?smooth(1-Math.abs(2*progress-1)):0};
   }
 
   render() {
@@ -329,7 +354,9 @@ class Game {
       const [az,el,zoom]=this.orbit;
       const eye=V.add(target,V.scale(direction(az,el),range*1.03*zoom));
       r.begin(eye,V.unit(V.sub(target,eye)),UP,this.crt,this.time,true);
-      r.queueModel(asset,AIRCRAFT_ROOT,this.time*5.35,{paint:AIRCRAFT_SPECS[this.key].camoId});
+      r.queueModel(asset,AIRCRAFT_ROOT,this.time*5.35,
+        {paint:AIRCRAFT_SPECS[this.key].camoId,filter:this.key==='B17G'?keepExternalPart:undefined});
+      if (this.key==='B17G') this.cabin.drawExternalTurrets(identity());
       r.draw();
       this.ctx.clearRect(0,0,this.hud.width,this.hud.height);
       return;
@@ -342,8 +369,11 @@ class Game {
     const planes=[...m.wingmen,...m.escorts,...m.enemies];
     for (const a of planes) {
       if (a.hp<=0) continue;
-      const matrix=multiply(modelMatrix(a,V.sub(a.pos,origin)),AIRCRAFT_ROOT);
-      r.queueModel(r.model(a.key),matrix,this.time*5.35,{paint:AIRCRAFT_SPECS[a.key].camoId});
+      const airframe=modelMatrix(a,V.sub(a.pos,origin));
+      const matrix=multiply(airframe,AIRCRAFT_ROOT);
+      r.queueModel(r.model(a.key),matrix,this.time*5.35,
+        {paint:AIRCRAFT_SPECS[a.key].camoId,filter:a.key==='B17G'?keepExternalPart:undefined});
+      if (a.key==='B17G') this.cabin.drawExternalTurrets(airframe);
     }
     this.cabin.draw(root,m.guns,this.time*5.35);
     this.drawTracers(origin);
@@ -385,6 +415,10 @@ class Game {
     ctx.setTransform(dpr,0,0,dpr,0,0);
     ctx.clearRect(0,0,w,h);
     if (this.state==='over') return;
+    if (camera.fade>0) {
+      ctx.fillStyle=`rgba(0,0,0,${camera.fade})`;
+      ctx.fillRect(0,0,w,h);
+    }
     const m=this.mission;
     ctx.font=`bold ${w<640?11:13}px monospace`;
     ctx.fillStyle='rgba(4,14,8,.82)';
@@ -417,12 +451,13 @@ class Game {
       ctx.strokeRect(barX-.5,y-7.5,barWidth+1,7);
       ctx.fillText(g.jam?'PANE':`${Math.round(g.heat*100)}%`,barX+barWidth+5,y);
     }
+    drawStationDiagram(ctx,m.side,w,compact?statusY+2:heatY+GUN_POSTS.length*18+6,h);
 
     if (m.evasion.order) {
       ctx.textAlign='left';
       ctx.fillStyle='#ffbc78';
       ctx.fillText(m.evasion.order.frontal?'FORMAÇÃO · CURVA EM DESCIDA':'FORMAÇÃO · GUINADA',18,
-        w<590?statusY+72:instrumentBottom+16);
+        w<590?heatY+GUN_POSTS.length*18+8:instrumentBottom+16);
     }
 
     const p=project(this.renderer.vp,camera.reticle);
@@ -435,10 +470,13 @@ class Game {
     ctx.strokeStyle=lock?'#ffa451':'#b9ffd1';
     ctx.fillStyle=ctx.strokeStyle;
     ctx.lineWidth=1.15;
-    for (const rings of m.cross?[]:[1,2,3]) {
+    const waist=isWaistPost(m.side), sperry=isSperryPost(m.side);
+    const ringsToDraw=waist?[1,2,3]:m.side===CHIN_POST?[1,2]:sperry?[]:[1];
+    for (const rings of m.cross?[]:ringsToDraw) {
       const r=focal*Math.tan(rings*RING_RAD);
-      ctx.setLineDash(rings===1?[]:[2.5,3]);
+      ctx.setLineDash(waist && rings>1?[2.5,3]:[]);
       ctx.beginPath(); ctx.arc(px,py,r,0,Math.PI*2); ctx.stroke();
+      if (!waist) continue;
       ctx.beginPath();
       for (let i=0;i<8;i++) {
         const a=i*Math.PI/4, cos=Math.cos(a), sin=Math.sin(a);
@@ -447,14 +485,27 @@ class Game {
       }
       ctx.stroke();
     }
-    if (!m.cross) ctx.fillRect(px-1.5,py-1.5,3,3);
+    if (!m.cross && (waist || m.side===0)) ctx.fillRect(px-1.5,py-1.5,3,3);
+    if (!m.cross && sperry) {
+      const range=m.guns[m.side].rangeYards, half=focal*5/(range*.9144);
+      const height=focal*.031, width=focal*.072;
+      ctx.beginPath();
+      ctx.moveTo(px-width,py); ctx.lineTo(px+width,py);
+      for (const x of [px-half,px+half]) {
+        ctx.moveTo(x,py-height); ctx.lineTo(x,py+height);
+      }
+      ctx.stroke();
+      ctx.font='10px monospace';
+      ctx.textAlign='left';
+      ctx.fillText(`${m.side===BALL_POST?'K-4':'K-3'} · ${range} yd`,px+width+8,py+4);
+    }
     ctx.font='10px monospace';
-    const radius=focal*Math.tan(3*RING_RAD);
+    const radius=focal*Math.tan((ringsToDraw.at(-1)??2)*RING_RAD);
     const labelSide=px+radius+104 < w ? 1 : -1;
     ctx.textAlign=labelSide>0?'left':'right';
     const labelX=px+labelSide*(radius+6);
-    if (!m.cross) ctx.fillText('RADS',labelX,py+4);
-    if (!m.cross && w>=500) ctx.fillText('1 / 2 / 3',labelX,py+17);
+    if (!m.cross && waist) ctx.fillText('RADS',labelX,py+4);
+    if (!m.cross && waist && w>=500) ctx.fillText('1 / 2 / 3',labelX,py+17);
     if (lock) {
       ctx.font='bold 13px monospace';
       ctx.textAlign='center';

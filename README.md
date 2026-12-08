@@ -6,7 +6,8 @@ Abra [index.html](index.html) diretamente no navegador para jogar offline. O arq
 |---|---|
 | Mirar | Mouse com ou sem Pointer Lock, WASD, setas, arrasto no toque, analógico esquerdo |
 | Disparar | Clique, Espaço, botão de toque, RT ou LT |
-| Trocar de posto | Automaticamente conforme a aproximação dos caças. Q, botão de toque, A/B/X/Y ou comando horizontal de 58° permitem trocar manualmente |
+| Trocar de posto | Automaticamente conforme a aproximação dos caças. Q, botão de toque ou A/B/X/Y trocam manualmente. Nos postos de cintura e cauda, o comando horizontal de 58° também troca de posto |
+| Ajustar a distância da mira Sperry | Roda do mouse ou teclas `[` e `]` |
 | Demo IA | M, botão do hangar ou 20 s de inatividade com o hangar visível |
 | Voltar ao hangar | H ou botão de fim de missão |
 
@@ -35,11 +36,25 @@ Os postos simples de mira manual incluíam duas armas nas laterais do nariz (*ch
 
 ### Física no jogo
 
-Os postos de cintura e a montagem Cheyenne são apontados à mão. A dupla de cauda usa uma mira reflexiva e lança um projétil por cano livre, consumindo um cartucho por disparo. O jogo usa o modelo de cauda do pacote v7 com mira própria, limites de 30° na horizontal e 25° na vertical definidos para a simulação e calor e pane compartilhados pela dupla.
+Os postos de cintura e a montagem Cheyenne são apontados à mão. A dupla de cauda usa uma mira reflexiva N‑8 com um círculo e um ponto central. A moldura do visor inclui uma proteção inferior e o corpo da óptica tem a cobertura do refletor acima do vidro. Os limites de 30° na horizontal e 25° na vertical são aproximações de jogo. As duas armas compartilham calor e pane. [Fotografia de época da Cheyenne](https://hangarthirteen.org/update-2026-11-4/) · [Catálogo de armamento de 1944, mira N‑8](https://legacy.maritime.org/doc/pdf/Index-of-Aeronautical-Equipment-5-Armament-1944.pdf#page=179)
 
-A seleção automática considera distância, setor de tiro e a posição prevista do caça ao fim da travessia. As travessias levam **2 segundos**, com o gatilho bloqueado durante o movimento. O comando manual percorre boreste, bombordo e cauda, com prioridade para voltar a um posto cuja pane precise ser liberada. A troca automática volta a atuar três segundos após uma travessia iniciada manualmente.
+A torre de queixo Bendix é operada remotamente da posição do bombardeador. A mira N‑6 fica suspensa do teto e exibe dois círculos. O comando fica em um braço separado à direita. A carenagem arredondada gira com as Brownings, com capas sobre as fendas dos canos. As bocas ficam a 38,1 cm uma da outra. O jogo usa os limites descritos no manual, de 86° para cada lado e de 46° abaixo a 26° acima da horizontal. A modelagem do visor e das capas é simplificada. As duas armas compartilham calor e pane. [Manual da Bendix Model D](https://www.airwar.ru/other/manuals/%5Baviation%5D%20-%20%5Bmanuals%5D%20-%20Bendix%20Chin%20Turret.pdf#page=7)
+
+A **Sperry dorsal A‑1A** tem cúpula envidraçada e mira K‑3. A **Sperry ventral A‑2A** tem esfera de **44 polegadas (1,12 m)**, visor redondo, mira K‑4 e apoios para os pés. As duas giram 360° em azimute. A dorsal mira do horizonte até 85° acima, e a ventral, do horizonte até 90° abaixo. As retículas Sperry mostram a linha horizontal e as duas barras ajustáveis que enquadravam o alvo. A distância ajusta a abertura das barras para uma envergadura de referência de 10 m. O jogo mantém a deflexão manual. [Sperry A‑1A no Museu da Força Aérea dos EUA](https://www.nationalmuseum.af.mil/Visit/Museum-Exhibits/Fact-Sheets/Display/Article/196223/AFmuseum/b-17-upper-machine-gun-turret-type-a-1a/) · [Manual da Sperry ventral, fig. 36](https://hangarthirteen.org/wp-content/uploads/2020/08/11-45G-1-Handbook-for-Sperry-Lower-Ball-Turrets-A-2-A-2A-A-13.pdf#page=34) · [Manual das miras K‑3 e K‑4](https://hangarthirteen.org/wp-content/uploads/2020/08/11-35A-1-Operation-Service-Instructions-for-K-3-K-4.pdf#page=16)
+
+A seleção automática considera distância, setor de tiro e a posição prevista do caça ao fim da troca. As trocas levam **2 segundos**, com o gatilho bloqueado. Nas entradas e saídas da Bendix, da Cheyenne e das duas Sperry, a imagem escurece durante um segundo, a câmera muda de posto no escuro e a nova vista aparece ao longo do segundo seguinte. O comando manual percorre boreste, bombordo, cauda, nariz, dorsal e ventral, com prioridade para voltar a um posto cuja pane precise ser liberada. A seleção automática volta a atuar três segundos após uma troca iniciada manualmente. Os desenhos em planta e perfil no HUD destacam o posto ativo.
 
 Cada projétil parte da boca do cano com a velocidade da aeronave somada à velocidade inicial. Gravidade e arrasto quadrático, ajustado à densidade do ar na altitude do disparo, afetam os projéteis de todos os lados. Os acertos defensivos além de **550 m** causam progressivamente menos dano e continuam pontuando. A demo inicia rajadas dentro dessa distância, próxima das 600 jardas empregadas no treinamento da USAAF. [História do treinamento de artilheiros da USAAF](https://www.ibiblio.org/hyperwar/AAF/AAFHS/AAFHS-31/AAFHS-31-4.html)
+
+### Referências visuais dos postos
+
+| Posto | Vídeos e documentação |
+|---|---|
+| **Cintura** | Filme de instrução da USAAF. O aro metálico aparece aos **5:16**, e a demonstração de deflexão começa aos **11:34**. [*Position Firing*, National Archives](https://www.youtube.com/watch?v=mXbCbpPQPVc&t=316s) · [Trecho de deflexão](https://www.youtube.com/watch?v=mXbCbpPQPVc&t=694s) |
+| **Bendix de nariz** | O tour moderno do *Sentimental Journey* mostra o compartimento do bombardeador aos **16:38**. O manual de época inclui uma vista em corte, e o anuário de 1944 mostra a torre em voo. [Tour no YouTube](https://www.youtube.com/watch?v=RjIdlCpm3g0&t=998s) · [Corte do manual da Bendix](https://www.airwar.ru/other/manuals/%5Baviation%5D%20-%20%5Bmanuals%5D%20-%20Bendix%20Chin%20Turret.pdf#page=5) · [Fotografia no anuário de 1944](https://www.aviation-history.com/acyb/1944/ACYB1944.pdf#page=32) |
+| **Cheyenne de cauda** | Aos **30:45**, o tour do *Sentimental Journey* mostra o posto inoperante. A fotografia de época e o catálogo da mira complementam a vista interna. [Tour no YouTube](https://www.youtube.com/watch?v=RjIdlCpm3g0&t=1845s) · [Fotografia de época](https://hangarthirteen.org/update-2026-11-4/) · [Catálogo da mira N‑8, 1944](https://legacy.maritime.org/doc/pdf/Index-of-Aeronautical-Equipment-5-Armament-1944.pdf#page=179) |
+| **Sperry dorsal** | O filme oficial **TF 1‑817** mostra a torre em bancada e instalada no B‑17. A análise moderna detalha o posto e a mira K‑3. [Filme no acervo do Australian War Memorial](https://www.awm.gov.au/collection/F02315) · [Análise no YouTube](https://www.youtube.com/watch?v=EhgZ8Uc9Udo) |
+| **Sperry ventral** | A demonstração moderna chega à operação dentro da esfera aos **4:48**. O veterano John Day também descreve o posto sob um B‑17. [Interior da torre, 4:48](https://www.youtube.com/watch?v=MUUF_LPeTfs&t=288s) · [Depoimento de John Day](https://www.youtube.com/watch?v=yF-JDlb4KaQ) |
 
 ## Instrumentos, evasão e combate
 

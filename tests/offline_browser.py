@@ -286,6 +286,53 @@ CORE = r"""() => {
     for(let i=0;i<CROSS_TIME/STEP;i++) tail.advanceGun(STEP,false);
   }
 
+  const chin=new Mission(c,sounds,777);
+  chin.jamRandom=()=>1;
+  const headOn=aircraft('head-on','FW190',V.add(chin.player.pos,[0,0,620]),Math.PI,135);
+  chin.groups=[{members:[headOn]}];
+  chin.automaticPost(false);
+  check(chin.cross?.to===CHIN_POST,'fighter ahead selects the Bendix');
+  for(let i=0;i<CROSS_TIME/STEP-1;i++) chin.advanceGun(STEP,false);
+  chin.trigger(true);
+  check(chin.ammo===600,'Bendix transfer blocks fire until two seconds');
+  chin.advanceGun(STEP,false);
+  check(!chin.cross && chin.side===CHIN_POST,'transfer into the Bendix takes two seconds');
+  const chinGun=setAim(chin,19,-8);
+  const chinBarrels=c.chin.map(post=>c.gun(post,chinGun.yaw,chinGun.pitch));
+  const chinSight=c.sightLine(CHIN_POST,chinGun.yaw,chinGun.pitch);
+  chin.trigger(true);
+  check(chin.ammo===598 && chin.bullets.length===2 && chin.bullets.every(b=>b.vel[2]>0),
+    'two Bendix rounds launch forward and consume two cartridges');
+  check(chinBarrels.every((barrel,i)=>V.length(V.sub(chin.bullets[i].pos,
+    transform(modelMatrix(chin.player),barrel.muzzle)))<1e-5 &&
+    V.dot(barrel.direction,chinSight.forward)>.999 && barrel.muzzle[1]<chinSight.eye[1]-1),
+    'Bendix sight and muzzle direction agree while the barrels sit below the bombardier');
+  check(close(V.length(V.sub(chinBarrels[0].muzzle,chinBarrels[1].muzzle)),.381,1e-5),
+    'Bendix bore spacing matches the manual');
+  chin.groups=[]; chin.nextWave=1000;
+  chin.command=[radians(70),radians(-40)];
+  for(let i=0;i<240;i++) chin.tick(STEP,false,false);
+  check(chin.side===CHIN_POST && !chin.cross && chinGun.yaw>radians(68) && chinGun.pitch<radians(-38),
+    'Bendix reaches its wider manual sector without triggering a waist transfer');
+  for (const side of SPERRY_POSTS) {
+    const upper=side===DORSAL_POST, turret=new Mission(c,sounds,777);
+    turret.jamRandom=()=>1;
+    const target=aircraft('vertical','BF109',
+      V.add(turret.player.pos,[15,upper?330:-330,130]),0,turret.player.speed);
+    turret.groups=[{members:[target]}];
+    turret.automaticPost(false);
+    check(turret.cross?.to===side,'vertical contact selects the correct Sperry');
+    for(let i=0;i<CROSS_TIME/STEP;i++) turret.advanceGun(STEP,false);
+    turret.trigger(true);
+    check(turret.side===side && turret.ammo===598 && turret.bullets.length===2 &&
+      turret.bullets.every(b=>upper?b.vel[1]>0:b.vel[1]<0),'both Sperry guns point into their assigned hemisphere');
+    const nearSeam=turret.guns[side];
+    nearSeam.yaw=radians(179); nearSeam.yawRate=0;
+    turret.command=[radians(-178),nearSeam.pitch];
+    turret.advanceGun(STEP,false);
+    check(nearSeam.yawRate>0,'Sperry traverses across the aft seam along the short arc');
+  }
+
   const measuredFlight=[];
   for(const [key,p] of Object.entries(FLIGHT)) {
     const [height,tas]=p.speed.reduce((a,b)=>a[1]>b[1]?a:b);
@@ -403,16 +450,19 @@ CORE = r"""() => {
     'bomber regains route and altitude');
   check(formationError<38 && minSpacing>63,'evasive formation spacing');
 
-  const demo=new Mission(c,sounds,281), modes=new Set(), targets=new Set();
-  let enemyTracers=0, escortTracers=0;
+  const demo=new Mission(c,sounds,777), modes=new Set(), targets=new Set();
+  let enemyTracers=0, escortTracers=0, chinRounds=0;
   for(let i=0;i<120*540 && demo.integrity;i++) {
+    const shots=demo.telemetry.shots;
     demo.tick(STEP,false,true);
+    if (demo.side===CHIN_POST) chinRounds+=demo.telemetry.shots-shots;
     demo.escorts.forEach(a=>modes.add(a.mode));
     demo.groups.forEach(a=>targets.add(a.target.id));
     enemyTracers=demo.telemetry.enemyTracers;
     escortTracers=demo.telemetry.escortTracers;
   }
   check(demo.kills>0 && demo.escortKills>0 && demo.telemetry.playerHits>0 && demo.telemetry.missed>0,'demo hits and misses');
+  check(chinRounds>0,'demo fires the Bendix during normal play');
   check(demo.wave>=4 && modes.size===3,'progressive groups and escort state changes');
   check(targets.size===3 && demo.telemetry.wingHits>0,'all bombers attacked');
   check(enemyTracers>0 && escortTracers>0,'fighters actually fire both tracer types');
@@ -448,8 +498,20 @@ CORE = r"""() => {
   g.render();
   g.ctx.fillText=fill;
   check(hudText.includes('PONTOS 0'),'live score on HUD');
-  check(['AIR SPEED','MPH','339° T','1000 FT/MIN','RADS','1 / 2 / 3','CALOR BOR.','CALOR BOM.','CALOR CAUDA'].every(label=>hudText.includes(label)),
+  check(['AIR SPEED','MPH','339° T','1000 FT/MIN','RADS','1 / 2 / 3','CALOR BOR.','CALOR BOM.','CALOR CAUDA',
+    'CALOR NARIZ','CALOR SUP.','CALOR INF.','PLANTA','PERFIL'].every(label=>hudText.includes(label)),
     'drawn dials, units and reticle scale');
+  const diagram=document.createElement('canvas'); diagram.width=400; diagram.height=420;
+  const ink=diagram.getContext('2d'), scale=.81, diagramX=400-14-160*scale;
+  const sample=([x,y])=>ink.getImageData(Math.round(diagramX+x*scale),Math.round(80+y*scale),1,1).data[0];
+  for (const active of GUN_POSTS) {
+    ink.clearRect(0,0,400,420);
+    drawStationDiagram(ink,active,400,80,420);
+    for (const marker of STATION_DIAGRAM) {
+      check((sample(marker.plan)>230)===(marker.side===active) &&
+        (sample(marker.profile)>230)===(marker.side===active),'both diagrams highlight only the active post');
+    }
+  }
   const mounted=r.opaque.filter(i=>i.mesh===c.rearSight);
   const posts=r.opaque.filter(i=>i.mesh===c.frontSight);
   check(mounted.length===2 && posts.length===2 && mounted.every((item,j)=>item.matrix===posts[j].matrix),
@@ -461,22 +523,49 @@ CORE = r"""() => {
   const viewRoot=attitude(.23,-.04,.07,[1,2,3]);
   for (const side of GUN_POSTS) {
     m.side=side;
-    for (const [yaw,pitch,recoil] of [[0,0,0],[.17,-.18,.035],[-.20,.20,.017]]) {
+    const angles=isSperryPost(side)
+      ? [[0,POST_REST_PITCH[side],0],[2.4,POST_LIMITS[side][1][side===BALL_POST?0:1],.035]]
+      : [[0,0,0],[.17,-.18,.035],[-.20,.20,.017]];
+    for (const [yaw,pitch,recoil] of angles) {
       Object.assign(m.guns[side],{yaw,pitch,recoil});
       m.viewCommand=[yaw,pitch];
       const camera=g.camera(viewRoot), barrel=c.gun(c.get(side),yaw,pitch,recoil);
       const pose=side===0
         ? c.tailSightPose(c.tail.map(station=>c.gun(station,yaw,pitch,recoil).mount))
         : barrel.bore;
-      const sightPoints=side===0 ? [TAIL_REFLECTOR] : [WAIST_REAR_SIGHT,WAIST_FRONT_SIGHT];
       const ray=point=>V.unit(V.sub(point,camera.eye));
       const onAxis=point=>V.length(V.sub(ray(point),camera.forward))<1e-5;
-      check(onAxis(camera.reticle) && sightPoints.every(point=>onAxis(transform(viewRoot,transform(pose,point)))),
+      const aligned=isSperryPost(side)
+        ? Math.abs(V.dot(camera.forward,camera.up))<1e-5
+        : side===CHIN_POST
+        ? onAxis(transform(viewRoot,CHIN_SIGHT_CENTER))
+        : (side===0?[TAIL_REFLECTOR]:[WAIST_REAR_SIGHT,WAIST_FRONT_SIGHT])
+          .every(point=>onAxis(transform(viewRoot,transform(pose,point))));
+      check(onAxis(camera.reticle) && aligned,
         'eye, physical sight and virtual reticle share an axis '+side);
       const muzzle=transform(viewRoot,barrel.muzzle);
       check(V.dot(ray(muzzle),camera.up)<V.dot(camera.forward,camera.up),'barrel stays below the sight '+side);
     }
   }
+  for (const [from,to] of [[1,CHIN_POST],[CHIN_POST,0],[1,0],[0,-1],[1,DORSAL_POST],[DORSAL_POST,BALL_POST],[BALL_POST,-1]]) {
+    m.side=from;
+    m.viewCommand=[0,0];
+    const original=g.camera(viewRoot);
+    m.beginCross(false,to);
+    m.cross.elapsed=CROSS_TIME*.25;
+    const outgoing=g.camera(viewRoot);
+    check(close(outgoing.fade,.5) && V.length(V.sub(outgoing.eye,original.eye))<1e-6,
+      'nose and tail transfers fade the stationary outgoing view');
+    m.cross.elapsed=CROSS_TIME*.5;
+    const covered=g.camera(viewRoot);
+    m.cross.elapsed=CROSS_TIME*.75;
+    const incoming=g.camera(viewRoot);
+    check(close(covered.fade,1) && close(incoming.fade,.5) &&
+      V.length(V.sub(outgoing.eye,incoming.eye))>1 && V.length(V.sub(covered.eye,incoming.eye))<1e-6,
+      'nose and tail transfers switch camera only under full black');
+    m.cross=null;
+  }
+  m.side=0;
   const isTailReceiver=name=>/^Tail_(left|right)_receiver$/.test(name);
   const receivers=c.interior.items.filter(i=>isTailReceiver(i.name));
   const queueModel=r.queueModel;

@@ -3,6 +3,81 @@ const ASI_SCALE = [[0,-145],[50,-117],[100,-78],[150,-33],[200,10],[250,49],
   [300,80],[350,105],[400,125],[450,143],[500,158]];
 const VSI_SCALE = [[0,0],[500,34],[1000,65],[2000,108],[4000,151],[6000,174]];
 
+const STATION_DIAGRAM = [
+  {side:CHIN_POST,label:'NAR',plan:[80,13],profile:[145,147]},
+  {side:DORSAL_POST,label:'SUP',plan:[80,31],profile:[113,126]},
+  {side:BALL_POST,label:'INF',plan:[80,62],profile:[82,155]},
+  {side:1,label:'BOR',plan:[88,73],profile:[69,138]},
+  {side:-1,label:'BOM',plan:[72,77],profile:[63,141]},
+  {side:0,label:'CAU',plan:[80,100],profile:[17,142]}
+];
+
+function drawStationDiagram(ctx,active,width,y,height) {
+  const scale=Math.min(width<590?.81:1,Math.max(.58,(height-y-20)/172));
+  ctx.save();
+  ctx.translate(width-14-160*scale,y);
+  ctx.scale(scale,scale);
+  ctx.fillStyle='rgba(7,19,13,.86)';
+  ctx.fillRect(0,0,160,169);
+  ctx.strokeStyle='#597765';
+  ctx.strokeRect(.5,.5,159,168);
+  ctx.font='bold 8px monospace';
+  ctx.textAlign='left';
+  ctx.textBaseline='alphabetic';
+  ctx.fillStyle='#91bc9a';
+  ctx.fillText('PLANTA',7,13); ctx.fillText('PERFIL',7,121);
+  ctx.beginPath();
+  ctx.moveTo(6,109); ctx.lineTo(154,109);
+  ctx.strokeStyle='#365343';
+  ctx.stroke();
+
+  const trace=(points,close=true)=>{
+    ctx.beginPath();
+    ctx.moveTo(...points[0]);
+    for (const point of points.slice(1)) ctx.lineTo(...point);
+    if (close) ctx.closePath();
+    ctx.fillStyle='#263e30';
+    ctx.fill();
+    ctx.strokeStyle='#71967d';
+    ctx.stroke();
+  };
+  trace([[80,6],[76,9],[73,18],[72,41],[31,48],[18,56],[20,64],[71,57],[73,87],
+    [56,93],[52,99],[77,96],[80,104],[83,96],[108,99],[104,93],[87,87],[89,57],
+    [140,64],[142,56],[129,48],[88,41],[87,18],[84,9]]);
+  for (const x of [38,56,104,122]) {
+    ctx.fillStyle='#526d59'; ctx.fillRect(x-2,46,4,13);
+    ctx.fillRect(x-4,45,8,1);
+  }
+  trace([[150,106],[147,101],[139,99],[134,95],[120,95],[111,100],[39,101],
+    [28,100],[18,91],[14,90],[13,102],[9,106],[28,110],[70,111],[127,113],[144,111]].map(([x,y])=>[x,y+35]));
+  ctx.beginPath();
+  ctx.moveTo(106,135); ctx.quadraticCurveTo(113,120,120,131);
+  ctx.moveTo(76,147); ctx.bezierCurveTo(76,160,88,160,88,147);
+  ctx.strokeStyle='#71967d';
+  ctx.stroke();
+  ctx.fillStyle='#526d59';
+  ctx.fillRect(76,138,34,3);
+  for (const marker of STATION_DIAGRAM) {
+    const current=marker.side===active;
+    ctx.fillStyle=current?'#ffca78':'#9fc6aa';
+    ctx.strokeStyle=current?'#ffca78':'#7b9c86';
+    for (const [x,py] of [marker.plan,marker.profile]) {
+      ctx.beginPath();
+      ctx.arc(x,py,current?3.6:2.2,0,Math.PI*2);
+      if (current) ctx.fill();
+      else ctx.stroke();
+    }
+    const [x,py]=marker.plan;
+    const left=marker.side===-1;
+    ctx.fillText(marker.label,left?x-20:x+6,py+3);
+    if (isSperryPost(marker.side)) {
+      const [px,sy]=marker.profile;
+      ctx.fillText(marker.label,px+7,sy+3);
+    }
+  }
+  ctx.restore();
+}
+
 function dialPoint(radius,angle) {
   return [Math.sin(angle)*radius,-Math.cos(angle)*radius];
 }

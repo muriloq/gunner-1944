@@ -1193,16 +1193,126 @@ const TAIL_GLASS_HALF_HEIGHT = .039;
 const DOWNRANGE = [0,0,-1];
 const B17_ROOT = nativeToGame(V7_CABIN.waistOrigin);
 const AIRCRAFT_ROOT = nativeToGame(0);
-const GUN_POSTS = [1,-1,0];
+const CHIN_POST = 2;
+const DORSAL_POST = 3;
+const BALL_POST = 4;
+const SPERRY_POSTS = [DORSAL_POST,BALL_POST];
+const SPERRY_PIVOT = {[DORSAL_POST]:[0,1.27,8.75],[BALL_POST]:[0,-1.05,1.70]};
+const BALL_RADIUS = 44*.0254/2;
+const POST_REST_PITCH = {[DORSAL_POST]:radians(18),[BALL_POST]:radians(-48)};
+const CHIN_GUN_SPACING = .381; // Bendix Model D, 15 inches between bores.
+const CHIN_SIGHT_CENTER = [0,.26,14.50];
+const CHIN_SIGHT_DISTANCE = .38;
+const CHIN_HOUSING_ORIGIN = [0,-.82,13.40];
+const GUN_POSTS = [1,-1,0,CHIN_POST,DORSAL_POST,BALL_POST];
 const POST_LIMITS = {
-  1:[GUN_LIMIT,GUN_LIMIT],
-  '-1':[GUN_LIMIT,GUN_LIMIT],
-  0:[radians(30),radians(25)]
+  1:[[-GUN_LIMIT,GUN_LIMIT],[-GUN_LIMIT,GUN_LIMIT]],
+  '-1':[[-GUN_LIMIT,GUN_LIMIT],[-GUN_LIMIT,GUN_LIMIT]],
+  0:[[-30,30].map(radians),[-25,25].map(radians)],
+  [CHIN_POST]:[[-86,86].map(radians),[-46,26].map(radians)],
+  [DORSAL_POST]:[[-Math.PI,Math.PI],[0,radians(85)]],
+  [BALL_POST]:[[-Math.PI,Math.PI],[-Math.PI/2,0]]
 };
-const POST_HEADING = {1:Math.PI/2,'-1':-Math.PI/2,0:Math.PI};
+const POST_HEADING = {1:Math.PI/2,'-1':-Math.PI/2,0:Math.PI,[CHIN_POST]:0,[DORSAL_POST]:0,[BALL_POST]:0};
+const isWaistPost = side => Math.abs(side)===1;
+const isSperryPost = side => SPERRY_POSTS.includes(side);
+const exteriorSperryPart = name=>/^Exterior(?:Gun_(Dorsal|Ball)_|_turret_(-4\.9852|-0\.9064)$)/.test(name);
 
 function postAngles(side,d) {
   return [wrapAngle(Math.atan2(d[0],d[2])-POST_HEADING[side]),Math.atan2(d[1],Math.hypot(d[0],d[2]))];
+}
+
+function postAimRatio(side,angles) {
+  if (isSperryPost(side)) {
+    const [low,high]=POST_LIMITS[side][1], pitch=angles[1];
+    if (pitch<low || pitch>high) return 1+Math.min(Math.abs(pitch-low),Math.abs(pitch-high))/radians(12);
+    return Math.abs(pitch-POST_REST_PITCH[side])/Math.max(POST_REST_PITCH[side]-low,high-POST_REST_PITCH[side]);
+  }
+  return Math.max(...angles.map((angle,i)=>angle/POST_LIMITS[side][i][angle<0?0:1]));
+}
+
+function makeSperryModels(renderer) {
+  const steel=[.32,.36,.31,1], glazing=[.38,.60,.65,.24], dark=[.16,.19,.17,1];
+  const domeRings=[[.646,0],[.636,.13],[.561,.30],[.388,.465],[.196,.535],[0,.554]];
+  const domePoint=(ring,a)=>[ring[0]*Math.sin(a),ring[1],ring[0]*Math.cos(a)];
+  const dome=shape(renderer,glazing,g=>{
+    for (let j=1;j<domeRings.length;j++) for (let i=0;i<40;i++) {
+      const a=i*Math.PI/20, b=(i+1)*Math.PI/20;
+      g.quad(domePoint(domeRings[j-1],a),domePoint(domeRings[j-1],b),
+        domePoint(domeRings[j],b),domePoint(domeRings[j],a));
+    }
+  });
+  const domeFrame=shape(renderer,steel,g=>{
+    const base=[.66,0];
+    for (let i=0;i<48;i++) {
+      const a=i*Math.PI/24, b=(i+1)*Math.PI/24;
+      g.beam(domePoint(base,a),domePoint(base,b),.047,.057);
+    }
+    for (const a of [-2.51,-1.38,-.63,.63,1.38,2.51]) {
+      for (let i=1;i<4;i++) {
+        g.beam(domePoint(domeRings[i-1],a),domePoint(domeRings[i],a),.022,.025);
+      }
+    }
+    for (const x of [-.23,.23]) {
+      g.beam([x,.465,-.313],[x,.507,0],.020);
+      g.beam([x,.507,0],[x,.465,.313],.020);
+    }
+    for (const x of [-.47,.47]) {
+      g.beam([x,-.60,0],[x,0,0],.051,.052);
+      g.beam([x,-.27,-.20],[x,-.27,.26],.085,.11);
+    }
+  });
+  const sphere=(c,phi,r=BALL_RADIUS)=>[r*Math.sin(c)*Math.cos(phi),r*Math.sin(c)*Math.sin(phi),r*Math.cos(c)];
+  const ballSkin=(g,transparent)=>{
+    for (let j=0;j<22;j++) for (let i=0;i<40;i++) {
+      const t=j*Math.PI/22, u=(j+1)*Math.PI/22, a=i*Math.PI/20, b=(i+1)*Math.PI/20;
+      const glass=j<3 || (j>=4 && j<=7 && ((i>=4 && i<=14) || (i>=24 && i<=34)));
+      if (glass===transparent) g.quad(sphere(t,a),sphere(t,b),sphere(u,b),sphere(u,a));
+    }
+  };
+  const ball=shape(renderer,steel,g=>ballSkin(g,false));
+  const ballGlass=shape(renderer,glazing,g=>ballSkin(g,true));
+  const ballWindow=shape(renderer,dark,g=>{
+    for (let i=0;i<32;i++) {
+      const a=i*Math.PI/16, b=(i+1)*Math.PI/16;
+      g.beam(sphere(3*Math.PI/22,a,.556),sphere(3*Math.PI/22,b,.556),.026,.027);
+    }
+    for (const x of [-.27,.27]) {
+      g.beam([x,-.18,-.31],[x,-.18,.31],.046);
+      g.beam([x,-.17,.27],[x,-.034,.31],.035);
+      g.beam([x,-.23,.39],[x,-.15,.39],.085,.030);
+    }
+    g.beam([-.20,-.29,-.21],[.20,-.29,-.21],.15,.069);
+    g.beam([-.36,.23,-.11],[.36,.23,-.11],.062,.062);
+    g.beam([-.24,-.163,.15],[.24,-.163,.15],.035,.030);
+  });
+  const ballBearing=shape(renderer,steel,g=>{
+    for (let i=0;i<48;i++) {
+      const a=i*Math.PI/24, b=(i+1)*Math.PI/24;
+      const rim=t=>[.581*Math.cos(t),0,.581*Math.sin(t)];
+      g.beam(rim(a),rim(b),.080,.038);
+    }
+    for (const x of [-.52,.52]) g.beam([x,-.03,0],[x,-.32,0],.092);
+  });
+  const gunBody=shape(renderer,dark,g=>{
+    g.beam([0,.015,.22],[0,.015,-.13],.108,.100);
+    g.beam([0,.015,.10],[0,.075,.05],.058);
+    g.cylinder([0,.015,-.08],[0,.015,-.66],.027,16);
+    g.cylinder([0,.015,-.66],[0,.015,-.95],.015,16);
+    g.beam([-.063,-.04,.13],[-.063,-.04,-.07],.021);
+  });
+  const optic=shape(renderer,dark,g=>{
+    g.beam([0,-.16,.02],[0,-.048,.02],.031,.037);
+    for (const x of [-.047,.047]) g.beam([x,-.048,0],[x,.048,0],.009,.017);
+    for (const y of [-.048,.048]) g.beam([-.047,y,0],[.047,y,0],.009,.019);
+  });
+  const opticGlass=shape(renderer,glazing,g=>
+    g.quad([-.043,-.044,0],[.043,-.044,0],[.043,.044,0],[-.043,.044,0]));
+  const flash=shape(renderer,[1,.62,.17,.75],g=>{
+    g.quad([-.08,0,0],[.08,0,0],[.025,0,-.18],[-.025,0,-.18]);
+    g.quad([0,-.08,0],[0,.08,0],[0,.025,-.18],[0,-.025,-.18]);
+  },null,[.9,.48,.14]);
+  return {dome,domeFrame,ball,ballGlass,ballWindow,ballBearing,gunBody,optic,opticGlass,flash};
 }
 
 function quaternionFromFrame(x,y,z) {
@@ -1413,7 +1523,8 @@ class WaistCabin {
       {positions:this.frames.positions,matrix:B17_ROOT,name:'frame'}];
     this.windowCollider = new TriangleCollider(shellParts);
     const exteriorParts = this.exterior.items.filter(({name,i,mesh}) =>
-      this.showExterior(name) && this.exterior.rest.visible[i] && !name.startsWith('Exterior_prop_') && mesh.count)
+      (this.showExterior(name) || name==='Exterior_chin_fairing') &&
+      this.exterior.rest.visible[i] && !name.startsWith('Exterior_prop_') && mesh.count)
       .map(({name,i,mesh}) => ({name,positions:mesh.positions,matrix:multiply(B17_ROOT,this.exterior.rest.world[i])}));
     this.structure = new TriangleCollider([...exteriorParts,
       {name:'Exterior_fuselage',positions:this.shell.positions,matrix:B17_ROOT},
@@ -1427,21 +1538,90 @@ class WaistCabin {
       return {...info,name,rig,base,toGame:multiply(B17_ROOT,trs(base)),offset:child('_inboard_offset'),
         flash:child('_flash'), support:child('_sill_support'), collar:child('_window_collar')};
     });
-    this.tail = ['Tail_left','Tail_right'].map(name => {
-      const base = nodes.find(n=>n.name===name);
+    const twinStations=(prefix,side)=>['left','right'].map(hand => {
+      const name=prefix+'_'+hand;
+      const baseIndex=nodes.findIndex(n=>n.name===name), base={...nodes[baseIndex]};
+      if (side===CHIN_POST) {
+        const [,y,z]=base.translation;
+        base.translation=[(hand==='left'?-1:1)*CHIN_GUN_SPACING/2,y,z];
+      }
       const child = suffix => nodes.findIndex(n=>n.name===name+suffix);
-      return {side:0,base,toGame:multiply(B17_ROOT,trs(base)),offset:child('_inboard_offset'),
+      return {side,base,baseIndex,toGame:multiply(B17_ROOT,trs(base)),offset:child('_inboard_offset'),
         traverse:child('_traverse'),elevation:child('_elevation'),flash:child('_flash'),
         receiver:child('_receiver')};
     });
-    this.tailBarrel = shape(renderer,[.145,.15,.15,1],g=>
+    this.tail=twinStations('Tail',0);
+    this.chin=twinStations('Chin',CHIN_POST);
+    this.sperry=makeSperryModels(renderer);
+    this.sperryStations=Object.fromEntries(SPERRY_POSTS.map(side=>
+      [side,[-1,1].map(hand=>({side,hand}))]));
+    this.turretBarrel = shape(renderer,[.145,.15,.15,1],g=>
       g.cylinder([0,.015,-.65],[0,.015,-.95],.015,12));
+    this.chinBarrel = shape(renderer,[.13,.14,.14,1],g=>{
+      const [,y,muzzle]=BARREL_LINE[1];
+      g.cylinder([0,y,-.085],[0,y,-.49],.023,20);
+      g.cylinder([0,y,-.49],[0,y,-.55],.020,20,.015);
+      g.cylinder([0,y,-.55],[0,y,muzzle+.016],.015,20);
+      for (let i=0;i<16;i++) {
+        const a=i*Math.PI/8, b=(i+1)*Math.PI/8;
+        const point=(angle,r,z)=>[r*Math.cos(angle),y+r*Math.sin(angle),z];
+        g.quad(point(a,.015,muzzle+.016),point(b,.015,muzzle+.016),
+          point(b,.015,muzzle),point(a,.015,muzzle));
+        g.quad(point(a,.015,muzzle),point(b,.015,muzzle),
+          point(b,.007,muzzle),point(a,.007,muzzle));
+      }
+    });
+    const tub=[[.395,0,.395],[.451,-.08,.465],[.470,-.19,.495],[.466,-.42,.503],
+      [.432,-.55,.472],[.367,-.64,.410],[.245,-.685,.295],[0,-.70,0]];
+    const skin=([x,y,z],a,offset=0)=>[(x+offset)*Math.sin(a),y,(z+offset)*Math.cos(a)];
+    this.chinHousing=shape(renderer,[.52,.54,.51,1],g=>{
+      for (let i=1;i<tub.length;i++) for (let j=0;j<64;j++) {
+        const a=j*Math.PI/32, b=(j+1)*Math.PI/32;
+        g.quad(skin(tub[i-1],a),skin(tub[i-1],b),skin(tub[i],b),skin(tub[i],a));
+      }
+    });
+    this.chinCovers=shape(renderer,[.19,.21,.18,1],g=>{
+      for (const angle of [-.43,.43]) {
+        for (let i=2;i<7;i++) {
+          const top=tub[i-1], bottom=tub[i];
+          g.quad(skin(top,angle-.073,.006),skin(top,angle+.073,.006),
+            skin(bottom,angle+.073,.006),skin(bottom,angle-.073,.006));
+          g.beam(skin(top,angle-.041,.009),skin(bottom,angle-.041,.009),.006);
+          g.beam(skin(top,angle+.041,.009),skin(bottom,angle+.041,.009),.006);
+        }
+      }
+    });
+    this.chinSight = shape(renderer,[.21,.22,.18,1],g=>{
+      g.beam([0,.052,0],[0,.135,0],.040,.044);
+      g.beam([-.065,.059,0],[.065,.059,0],.025,.047);
+      for (const x of [-.065,.065]) {
+        g.beam([x,-.056,0],[x,.060,0],.010,.018);
+        g.cylinder([x,.056,-.024],[x,.056,-.010],.009,12);
+      }
+    });
+    this.chinGlass = shape(renderer,[.40,.62,.56,.23],g=>
+      g.quad([-.059,-.048,0],[.059,-.048,0],[.059,.05,0],[-.059,.05,0]));
+    this.chinSightSuspension = shape(renderer,[.19,.21,.17,1],g=>{
+      const [x,y,z]=CHIN_SIGHT_CENTER;
+      g.beam([x,.80,13.93],[x,.68,z],.05,.055);
+      g.beam([x,.68,z],[x,y+.105,z],.039,.049);
+      g.cylinder([x,y+.08,z],[x,y+.139,z],.033,16);
+    });
+    this.chinController = shape(renderer,[.19,.21,.17,1],g=>{
+      const hinge=[.48,-.45,14.04], elbow=[.32,-.28,14.31], control=[0,-.13,14.55];
+      g.cylinder(hinge,[hinge[0],-.391,hinge[2]],.056,16);
+      g.beam(hinge,elbow,.041,.045);
+      g.beam(elbow,control,.046,.048);
+      g.beam([-.16,control[1],control[2]],[.16,control[1],control[2]],.028);
+      for (const x of [-.16,.16]) g.cylinder([x,-.175,control[2]],[x,-.062,control[2]],.023,16);
+    });
     this.tailSight = shape(renderer,[.18,.19,.18,1],g => {
       const [,y,z]=TAIL_REFLECTOR, foot=y-TAIL_GLASS_HALF_HEIGHT-.010;
       g.beam([-.12,-.06,z],[.12,-.06,z],.024);
-      g.beam([0,-.06,z],[0,foot,z],.018);
-      g.beam([-.058,foot,z],[.058,foot,z],.016);
-      for (const x of [-.058,.058]) g.beam([x,foot,z],[x,y+TAIL_GLASS_HALF_HEIGHT,z],.010);
+      g.beam([0,-.06,z],[0,foot,z],.022);
+      g.beam([-.056,foot,z],[.056,foot,z],.024,.047);
+      g.beam([-.056,y+.054,z],[.056,y+.054,z],.026,.057);
+      for (const x of [-.054,.054]) g.beam([x,foot,z],[x,y+.054,z],.010,.015);
     });
     this.tailGlass = shape(renderer,[.42,.65,.63,.25],g=>{
       const [,y,z]=TAIL_REFLECTOR, low=y-TAIL_GLASS_HALF_HEIGHT, high=y+TAIL_GLASS_HALF_HEIGHT;
@@ -1452,6 +1632,7 @@ class WaistCabin {
         [.23,.88,-7.01],[.33,.72,-7.07],[.33,.43,-7.07]];
       for (let i=1;i<arch.length;i++) g.beam(arch[i-1],arch[i],.035,.045);
       g.beam(arch[0],arch.at(-1),.055,.065);
+      g.quad([-.31,.44,-7.055],[.31,.44,-7.055],[.31,.57,-7.055],[-.31,.57,-7.055]);
     });
     this.supports = this.stations.map(s => shape(renderer,[.32,.35,.27,1],g => {
       const x = s.side*Math.abs(s.base.translation[0]), z = V7_CABIN.waistOrigin-s.base.translation[2];
@@ -1465,20 +1646,31 @@ class WaistCabin {
   }
 
   showExterior(name) {
-    return !name.startsWith('ExteriorGun_') && name !== 'Exterior_fuselage' &&
-      name !== 'Exterior_fin' && !name.startsWith('Exterior_Waist_');
+    return !name.startsWith('ExteriorGun_') && name !== 'Exterior_fuselage' && name!=='Exterior_chin_fairing' &&
+      !exteriorSperryPart(name) && name !== 'Exterior_fin' && !name.startsWith('Exterior_Waist_');
   }
 
   showInterior(name) {
     return name !== 'Interior_lining' && name !== 'Interior_ribs' &&
       name !== 'Interior_longitudinal_stringers' && name !== 'Waist_floor' &&
+      !/^Chin_(left|right)_(barrel|grips|yoke)$/.test(name) && !/^(Dorsal|Ball)_(left|right)(_|$)/.test(name) &&
       !name.startsWith('Interior_Waist_') && !name.startsWith('Bulkhead_doorframe_1.55') &&
       !name.startsWith('Bulkhead_doorframe_5.55');
   }
 
-  get(side) { return side===0 ? this.tail[0] : this.stations[side > 0 ? 0 : 1]; }
+  get(side) {
+    if (isSperryPost(side)) return this.sperryStations[side][0];
+    if (side===0) return this.tail[0];
+    if (side===CHIN_POST) return this.chin[0];
+    return this.stations[side > 0 ? 0 : 1];
+  }
 
-  gunsAt(side) { return side===0 ? this.tail : [this.get(side)]; }
+  gunsAt(side) {
+    if (isSperryPost(side)) return this.sperryStations[side];
+    if (side===0) return this.tail;
+    if (side===CHIN_POST) return this.chin;
+    return [this.get(side)];
+  }
 
   tailSightPose([left,right]) {
     const pose=left.slice();
@@ -1487,6 +1679,16 @@ class WaistCabin {
   }
 
   sightLine(side,yaw,pitch) {
+    if (isSperryPost(side)) {
+      const frame=attitude(yaw,pitch,0,SPERRY_PIVOT[side]);
+      const eye=transform(frame,side===BALL_POST?[0,.025,-.13]:[0,.125,-.24]);
+      if (side===DORSAL_POST) eye[1]=Math.max(eye[1],1.105);
+      return {eye,forward:direction(yaw,pitch),up:transform(frame,UP,0)};
+    }
+    if (side===CHIN_POST) {
+      const forward=direction(yaw,pitch);
+      return {eye:V.sub(CHIN_SIGHT_CENTER,V.scale(forward,CHIN_SIGHT_DISTANCE)),forward};
+    }
     const mounts=this.gunsAt(side).map(station=>this.gun(station,yaw,pitch).mount);
     const pose=side===0 ? this.tailSightPose(mounts) : mounts[0];
     const reference=side===0 ? TAIL_REFLECTOR : WAIST_REAR_SIGHT;
@@ -1499,18 +1701,33 @@ class WaistCabin {
   }
 
   gun(s, yaw, pitch, recoil = 0) {
+    if (isSperryPost(s.side)) {
+      const frame=attitude(yaw,pitch,0,SPERRY_PIVOT[s.side]);
+      const separation=s.side===BALL_POST?.356:.31;
+      const mount=multiply(frame,nativeToGame(0));
+      const bore=multiply(mount,trs({translation:[s.hand*separation,0,recoil]}));
+      const [origin,muzzle]=BARREL_LINE.map(p=>transform(bore,p));
+      return {side:s.side,bore,origin,muzzle,direction:direction(yaw,pitch)};
+    }
     // Relative yaw follows screen right at either window. The GLB pitch axis points downrange.
     const ry = quaternion(UP,-yaw), rp = quaternion([1,0,0],pitch);
     const rotation = multiply(trs({rotation:ry}),trs({rotation:rp}));
     const offset = this.interior.doc.nodes[s.offset].translation;
-    const mount = multiply(multiply(s.toGame,rotation),trs({translation:offset}));
+    // The Bendix traverses as a pair around a single vertical axis.
+    let basePosition=s.base.translation, base=s.toGame;
+    if (s.side===CHIN_POST) {
+      const [x,y,z]=basePosition;
+      basePosition=V.add([0,y,z],transform(trs({rotation:ry}),[x,0,0],0));
+      base=multiply(B17_ROOT,trs({...s.base,translation:basePosition}));
+    }
+    const mount = multiply(multiply(base,rotation),trs({translation:offset}));
     const bore = recoil ? multiply(mount,trs({translation:[0,0,recoil]})) : mount;
     const [origin,muzzle] = BARREL_LINE.map(p => transform(bore,p));
-    return {ry,rp,rotation,mount,bore,origin,muzzle,direction:V.unit(V.sub(muzzle,origin)),side:s.side};
+    return {ry,rp,rotation,mount,bore,basePosition,origin,muzzle,direction:V.unit(V.sub(muzzle,origin)),side:s.side};
   }
 
   blocked(gun) {
-    if (gun.side===0) {
+    if (!isWaistPost(gun.side)) {
       // The barrels already occupy the opening in the fairing.
       return this.structure.hit(gun.muzzle,V.add(gun.muzzle,V.scale(gun.direction,1.32)));
     }
@@ -1549,23 +1766,82 @@ class WaistCabin {
       r.queue(this.rearSight,bore);
       r.queue(this.label,multiply(root,toGame));
     }
-    const aft=state[0];
-    const tailMounts=this.tail.map(station=>{
-      const gun=this.gun(station,aft.yaw,aft.pitch,aft.recoil);
+    const animateTwin=(station,g)=>{
+      const gun=this.gun(station,g.yaw,g.pitch,g.recoil);
+      pose[station.baseIndex].translation=gun.basePosition;
       pose[station.traverse].rotation=gun.ry;
       pose[station.elevation].rotation=gun.rp;
-      pose[station.offset].translation=[0,0,aft.recoil];
-      pose[station.flash].scale=aft.flash>0?[1,1,1]:[0,0,0];
+      pose[station.offset].translation=[0,0,g.recoil];
+      pose[station.flash].scale=g.flash>0?[1,1,1]:[0,0,0];
+      r.queue(station.side===CHIN_POST?this.chinBarrel:this.turretBarrel,multiply(root,gun.bore));
+      return gun.mount;
+    };
+    const tailMounts=this.tail.map(station=>{
       // Keep the blockout receiver lower around the bore so it clears the sight picture.
       pose[station.receiver].scale=[1,.68,1];
       pose[station.receiver].translation=[0,BARREL_LINE[0][1]*(1-.68),0];
-      r.queue(this.tailBarrel,multiply(root,gun.bore));
-      return gun.mount;
+      return animateTwin(station,state[0]);
     });
     const sight=this.tailSightPose(tailMounts);
     r.queue(this.tailSight,multiply(root,sight));
     r.queue(this.tailGlass,multiply(root,sight));
+    const chin=state[CHIN_POST];
+    for (const station of this.chin) animateTwin(station,chin);
+    this.drawChinHousing(root,chin.yaw);
+    const remoteSight=multiply(root,attitude(chin.yaw,chin.pitch,0,CHIN_SIGHT_CENTER));
+    r.queue(this.chinSight,remoteSight);
+    r.queue(this.chinGlass,remoteSight);
+    r.queue(this.chinSightSuspension,root);
+    r.queue(this.chinController,root);
+    for (const side of SPERRY_POSTS) this.drawSperry(root,side,state[side],true);
     r.queueModel(this.interior,native,null,{filter:name => this.showInterior(name),pose});
+  }
+
+  drawSperry(root,side,g,interior) {
+    const r=this.renderer, parts=this.sperry;
+    const pivot=SPERRY_PIVOT[side];
+    if (side===DORSAL_POST) {
+      const dome=multiply(root,attitude(g.yaw,0,0,V.add(pivot,[0,-.23,0])));
+      r.queue(parts.dome,dome);
+      r.queue(parts.domeFrame,dome);
+    } else {
+      const ball=multiply(root,attitude(g.yaw,g.pitch,0,pivot));
+      r.queue(parts.ball,ball);
+      r.queue(parts.ballGlass,ball);
+      r.queue(parts.ballWindow,ball);
+      r.queue(parts.ballBearing,multiply(root,attitude(g.yaw,0,0,V.add(pivot,[0,.22,0]))));
+    }
+    for (const station of this.gunsAt(side)) {
+      const gun=this.gun(station,g.yaw,g.pitch,g.recoil);
+      r.queue(parts.gunBody,multiply(root,gun.bore));
+      if (g.flash>0) {
+        r.queue(parts.flash,multiply(root,multiply(gun.bore,trs({translation:BARREL_LINE[1]}))));
+      }
+    }
+    if (interior) {
+      const sight=this.sightLine(side,g.yaw,g.pitch);
+      const center=V.add(sight.eye,V.scale(sight.forward,side===BALL_POST?.32:.24));
+      const optic=multiply(root,attitude(g.yaw,g.pitch,0,center));
+      r.queue(parts.optic,optic);
+      r.queue(parts.opticGlass,optic);
+    }
+  }
+
+  drawChinHousing(root,yaw) {
+    const housing=multiply(root,attitude(yaw,0,0,CHIN_HOUSING_ORIGIN));
+    this.renderer.queue(this.chinHousing,housing,5);
+    this.renderer.queue(this.chinCovers,housing);
+  }
+
+  drawExternalTurrets(root) {
+    const cabinRoot=multiply(root,trs({translation:[0,0,-V7_CABIN.waistOrigin]}));
+    this.drawChinHousing(cabinRoot,0);
+    for (const station of this.chin) {
+      this.renderer.queue(this.chinBarrel,multiply(cabinRoot,this.gun(station,0,0).bore));
+    }
+    for (const side of SPERRY_POSTS) {
+      this.drawSperry(cabinRoot,side,{yaw:0,pitch:POST_REST_PITCH[side],recoil:0,flash:0},false);
+    }
   }
 }
 
@@ -1688,12 +1964,12 @@ function fighterApproach(fighter,target) {
   return {delta,distance,closure,alignment};
 }
 
-function steerAxis(angle,velocity,target,dt,limit=GUN_LIMIT) {
+function steerAxis(angle,velocity,target,dt,limits) {
   const distance = target-angle, accel = radians(300), speed = radians(88);
   const brakingSpeed = Math.sqrt(2*accel*Math.abs(distance));
   const nextSpeed = approach(velocity,Math.sign(distance)*Math.min(speed,brakingSpeed),accel*dt);
   const nextAngle = angle+(nextSpeed+velocity)*.5*dt;
-  return [clamp(nextAngle,-limit,limit),nextSpeed];
+  return [clamp(nextAngle,...limits),nextSpeed];
 }
 
 const CELEBRATIONS = [
@@ -1741,7 +2017,8 @@ class Mission {
     this.time=0; this.wave=0; this.nextWave=0; this.ammo=MAX_AMMO; this.kills=0; this.escortKills=0;
     this.killPoints=0; this.hitPoints=0; this.integrity=100; this.shake=0; this.lastImpact=null;
     this.side=1; this.cross=null; this.command=[0,0]; this.viewCommand=[0,0]; this.warning=''; this.blockTone=false;
-    this.guns=Object.fromEntries(GUN_POSTS.map(s => [s,{yaw:0,pitch:0,yawRate:0,pitchRate:0,recoil:0,flash:0,belt:0,feedRemaining:0,cases:[],heat:0,overheated:false,jam:null}]));
+    this.guns=Object.fromEntries(GUN_POSTS.map(s => [s,{yaw:0,pitch:POST_REST_PITCH[s]??0,rangeYards:400,
+      yawRate:0,pitchRate:0,recoil:0,flash:0,belt:0,feedRemaining:0,cases:[],heat:0,overheated:false,jam:null}]));
     this.nextPostCheck=0;
     this.manualPostUntil=0;
     this.fireCooldown=0; this.triggerHeld=false; this.bullets=[]; this.tracerRemnants=[]; this.effects=[]; this.groups=[]; this.sequence=0;
@@ -2083,7 +2360,7 @@ class Mission {
     }
     this.observeTrigger(wantsFire);
     this.cross={from:this.side,to,elapsed:0,command:this.viewCommand};
-    this.command=[0,0];
+    this.command=[0,POST_REST_PITCH[to]??0];
     this.viewCommand=[0,0];
   }
 
@@ -2101,8 +2378,7 @@ class Mission {
       for (const threat of threats) {
         const atPost=side===this.side ? threat.local : threat.afterTransfer;
         const current=postAngles(side,threat.local), future=postAngles(side,atPost);
-        const error=angles=>Math.max(...angles.map((angle,i)=>Math.abs(angle)/POST_LIMITS[side][i]));
-        const angular=Math.min(error(future),error(current)+(side===this.side?0:.25));
+        const angular=Math.min(postAimRatio(side,future),postAimRatio(side,current)+(side===this.side?0:.25));
         if (angular>1.3) continue;
         const score=threat.distance+angular*125+(side===this.side?0:105);
         if (score<bestScore) { best=side; bestScore=score; }
@@ -2117,9 +2393,15 @@ class Mission {
       const g=this.guns[side], active=side===this.side && !this.cross;
       if (!this.cross) {
         const [yawLimit,pitchLimit]=POST_LIMITS[side];
-        const yaw=clamp(active?this.command[0]+sway[0]:0,-yawLimit,yawLimit);
-        const pitch=clamp(active?this.command[1]+sway[1]:0,-pitchLimit,pitchLimit);
-        [g.yaw,g.yawRate]=steerAxis(g.yaw,g.yawRate,yaw,dt,yawLimit);
+        const yaw=active?this.command[0]+sway[0]:0;
+        const pitch=clamp(active?this.command[1]+sway[1]:POST_REST_PITCH[side]??0,...pitchLimit);
+        if (isSperryPost(side)) {
+          const nearest=g.yaw+wrapAngle(yaw-g.yaw);
+          [g.yaw,g.yawRate]=steerAxis(g.yaw,g.yawRate,nearest,dt,[-Infinity,Infinity]);
+          g.yaw=wrapAngle(g.yaw);
+        } else {
+          [g.yaw,g.yawRate]=steerAxis(g.yaw,g.yawRate,clamp(yaw,...yawLimit),dt,yawLimit);
+        }
         [g.pitch,g.pitchRate]=steerAxis(g.pitch,g.pitchRate,pitch,dt,pitchLimit);
       }
       g.heat=Math.max(0,g.heat-dt*HEAT_LOSS_PER_SECOND);
@@ -2149,9 +2431,8 @@ class Mission {
     if (active.jam) return active.jam==='release'?JAM_RELEASE_LOCK:JAM_TRANSFER_LOCK;
     if (active.overheated) return OVERHEAT_LOCK;
     if (guns.every(gun=>this.cabin.blocked(gun))) return 'TRAVA · MOLDURA / FUSELAGEM';
-    const limits=POST_LIMITS[this.side];
-    if (this.command.some((a,i)=>Math.abs(a)>=limits[i]) ||
-        [active.yaw,active.pitch].some((a,i)=>Math.abs(a)>=limits[i]-.0001)) return 'TRAVA · BATENTE';
+    if (!isSperryPost(this.side) && (postAimRatio(this.side,this.command)>=1 ||
+        postAimRatio(this.side,[active.yaw,active.pitch])>=.9997)) return 'TRAVA · BATENTE';
     return '';
   }
 
@@ -2188,7 +2469,7 @@ class Mission {
       const drag=DRAG_AT_SEA_LEVEL*airDensityRatio(from[1]);
       this.bullets.push({pos:from,previous:from,vel:V.add(this.player.vel,V.scale(d,SHOT_SPEED)),team:'player',life:2.4,drag,fresh:true});
       active.belt++;
-      if (this.side!==0) active.cases.push(spentCase(stations[i],gun,active.recoil,active.belt));
+      if (isWaistPost(this.side)) active.cases.push(spentCase(stations[i],gun,active.recoil,active.belt));
       this.ammo--;
       this.telemetry.shots++;
     }
@@ -2200,7 +2481,8 @@ class Mission {
     if (active.heat>=1) {
       active.overheated=true;
       this.warning=OVERHEAT_LOCK;
-      const side=this.side===0?'cauda':this.side>0?'boreste':'bombordo';
+      const side={1:'boreste','-1':'bombordo',0:'cauda',[CHIN_POST]:'torre de queixo',
+        [DORSAL_POST]:'torre dorsal',[BALL_POST]:'torre ventral'}[this.side];
       this.broadcast({en:'Gun overheated! Let it cool!',pt:`Browning de ${side} superaquecida. Aguarde esfriar.`},'overheat');
     }
   }
@@ -2304,7 +2586,7 @@ class Mission {
         const lead=leadVector(displacement,V.sub(a.vel,this.player.vel),SHOT_SPEED,
           DRAG_AT_SEA_LEVEL*airDensityRatio(this.player.pos[1]),this.player.vel);
         const angles=postAngles(this.side,inversePoint(root,V.add(this.player.pos,lead)));
-        const angular=Math.max(...angles.map((angle,i)=>Math.abs(angle)/POST_LIMITS[this.side][i]));
+        const angular=postAimRatio(this.side,angles);
         const delay=a.id===ai.pending?.id?-38:0;
         return {...a,side:this.side,angular,merit:V.length(displacement)+angular*95+delay};
       }).filter(a=>a.merit<850 && a.angular<1.2).sort((a,b)=>a.merit-b.merit);
@@ -2332,7 +2614,7 @@ class Mission {
     }
     const a=ai.target;
     if (!a || this.cross) {
-      this.command=[Math.sin(t*.7)*.20,Math.sin(t*.45)*.08];
+      if (!this.cross) this.command=[Math.sin(t*.7)*.20,(POST_REST_PITCH[this.side]??0)+Math.sin(t*.45)*.08];
       return false;
     }
     const side=this.side, g=this.guns[side], gun=this.cabin.gun(this.cabin.get(side),g.yaw,g.pitch);
@@ -2347,9 +2629,9 @@ class Mission {
     const yaw=azimuth+ai.error[0]+Math.sin(t*6.7)*.004;
     const pitch=elevation+ai.error[1]+Math.sin(t*4.3)*.004;
     const [yawLimit,pitchLimit]=POST_LIMITS[side];
-    this.command=[clamp(yaw,-yawLimit,yawLimit),clamp(pitch,-pitchLimit,pitchLimit)];
+    this.command=[clamp(yaw,...yawLimit),clamp(pitch,...pitchLimit)];
     const range=V.length(displacement);
-    const aligned=Math.hypot(yaw-g.yaw,pitch-g.pitch)<(range>DEFENSIVE_RANGE?.012:.029);
+    const aligned=Math.hypot(wrapAngle(yaw-g.yaw),pitch-g.pitch)<(range>DEFENSIVE_RANGE?.012:.029);
     if (aligned && ai.burst<=0 && ai.rest<=0 && range<DEFENSIVE_RANGE) {
       ai.burst=.18+this.random()*.69;
       ai.rest=ai.burst+.26+this.random()*.55;
@@ -2367,7 +2649,7 @@ class Mission {
       if (this.history.length>18) this.history.shift();
     }
     const trigger=auto?this.demoInput(dt):wantsFire;
-    if (!this.cross && Math.abs(this.command[0])>=CROSS_LIMIT) this.beginCross(trigger);
+    if (!this.cross && (isWaistPost(this.side) || this.side===0) && Math.abs(this.command[0])>=CROSS_LIMIT) this.beginCross(trigger);
     this.automaticPost(trigger);
     if (!this.cross) this.viewCommand=this.viewCommand.map((angle,i)=>approach(angle,this.command[i],radians(155)*dt));
     this.advanceGun(dt,!auto);
@@ -2387,6 +2669,81 @@ const GAUGE_INK = '#e5e1cc';
 const ASI_SCALE = [[0,-145],[50,-117],[100,-78],[150,-33],[200,10],[250,49],
   [300,80],[350,105],[400,125],[450,143],[500,158]];
 const VSI_SCALE = [[0,0],[500,34],[1000,65],[2000,108],[4000,151],[6000,174]];
+
+const STATION_DIAGRAM = [
+  {side:CHIN_POST,label:'NAR',plan:[80,13],profile:[145,147]},
+  {side:DORSAL_POST,label:'SUP',plan:[80,31],profile:[113,126]},
+  {side:BALL_POST,label:'INF',plan:[80,62],profile:[82,155]},
+  {side:1,label:'BOR',plan:[88,73],profile:[69,138]},
+  {side:-1,label:'BOM',plan:[72,77],profile:[63,141]},
+  {side:0,label:'CAU',plan:[80,100],profile:[17,142]}
+];
+
+function drawStationDiagram(ctx,active,width,y,height) {
+  const scale=Math.min(width<590?.81:1,Math.max(.58,(height-y-20)/172));
+  ctx.save();
+  ctx.translate(width-14-160*scale,y);
+  ctx.scale(scale,scale);
+  ctx.fillStyle='rgba(7,19,13,.86)';
+  ctx.fillRect(0,0,160,169);
+  ctx.strokeStyle='#597765';
+  ctx.strokeRect(.5,.5,159,168);
+  ctx.font='bold 8px monospace';
+  ctx.textAlign='left';
+  ctx.textBaseline='alphabetic';
+  ctx.fillStyle='#91bc9a';
+  ctx.fillText('PLANTA',7,13); ctx.fillText('PERFIL',7,121);
+  ctx.beginPath();
+  ctx.moveTo(6,109); ctx.lineTo(154,109);
+  ctx.strokeStyle='#365343';
+  ctx.stroke();
+
+  const trace=(points,close=true)=>{
+    ctx.beginPath();
+    ctx.moveTo(...points[0]);
+    for (const point of points.slice(1)) ctx.lineTo(...point);
+    if (close) ctx.closePath();
+    ctx.fillStyle='#263e30';
+    ctx.fill();
+    ctx.strokeStyle='#71967d';
+    ctx.stroke();
+  };
+  trace([[80,6],[76,9],[73,18],[72,41],[31,48],[18,56],[20,64],[71,57],[73,87],
+    [56,93],[52,99],[77,96],[80,104],[83,96],[108,99],[104,93],[87,87],[89,57],
+    [140,64],[142,56],[129,48],[88,41],[87,18],[84,9]]);
+  for (const x of [38,56,104,122]) {
+    ctx.fillStyle='#526d59'; ctx.fillRect(x-2,46,4,13);
+    ctx.fillRect(x-4,45,8,1);
+  }
+  trace([[150,106],[147,101],[139,99],[134,95],[120,95],[111,100],[39,101],
+    [28,100],[18,91],[14,90],[13,102],[9,106],[28,110],[70,111],[127,113],[144,111]].map(([x,y])=>[x,y+35]));
+  ctx.beginPath();
+  ctx.moveTo(106,135); ctx.quadraticCurveTo(113,120,120,131);
+  ctx.moveTo(76,147); ctx.bezierCurveTo(76,160,88,160,88,147);
+  ctx.strokeStyle='#71967d';
+  ctx.stroke();
+  ctx.fillStyle='#526d59';
+  ctx.fillRect(76,138,34,3);
+  for (const marker of STATION_DIAGRAM) {
+    const current=marker.side===active;
+    ctx.fillStyle=current?'#ffca78':'#9fc6aa';
+    ctx.strokeStyle=current?'#ffca78':'#7b9c86';
+    for (const [x,py] of [marker.plan,marker.profile]) {
+      ctx.beginPath();
+      ctx.arc(x,py,current?3.6:2.2,0,Math.PI*2);
+      if (current) ctx.fill();
+      else ctx.stroke();
+    }
+    const [x,py]=marker.plan;
+    const left=marker.side===-1;
+    ctx.fillText(marker.label,left?x-20:x+6,py+3);
+    if (isSperryPost(marker.side)) {
+      const [px,sy]=marker.profile;
+      ctx.fillText(marker.label,px+7,sy+3);
+    }
+  }
+  ctx.restore();
+}
 
 function dialPoint(radius,angle) {
   return [Math.sin(angle)*radius,-Math.cos(angle)*radius];
@@ -2577,9 +2934,13 @@ function drawFlightInstruments(ctx,mission,width) {
 
 const URL_OPTIONS = new URLSearchParams(location.search);
 const RING_RAD = .035; // Small-angle approximation to the period 35-mil reference.
-const SIDE_NAME = {'1':'BORESTE 090°','-1':'BOMBORDO 270°',0:'CAUDA CHEYENNE 180°'};
-const HEAT_LABEL = {'1':'CALOR BOR.','-1':'CALOR BOM.',0:'CALOR CAUDA'};
+const SIDE_NAME = {'1':'BORESTE 090°','-1':'BOMBORDO 270°',0:'CAUDA CHEYENNE 180°',
+  [CHIN_POST]:'QUEIXO BENDIX 000°',[DORSAL_POST]:'SPERRY DORSAL',[BALL_POST]:'SPERRY VENTRAL'};
+const HEAT_LABEL = {'1':'CALOR BOR.','-1':'CALOR BOM.',0:'CALOR CAUDA',
+  [CHIN_POST]:'CALOR NARIZ',[DORSAL_POST]:'CALOR SUP.',[BALL_POST]:'CALOR INF.'};
 const smooth = t => t*t*(3-2*t);
+const keepExternalPart = name => name!=='Exterior_chin_fairing' && !name.startsWith('ExteriorGun_Chin_') &&
+  !exteriorSperryPart(name);
 
 class Game {
   constructor() {
@@ -2671,6 +3032,9 @@ class Game {
       if (e.code==='KeyH' && !e.repeat && this.state!=='hangar') this.hangar();
       if (!this.live()) return;
       if (e.code==='KeyQ' && !e.repeat) this.mission.beginCross(this.firingInput());
+      if (e.code==='BracketLeft' || e.code==='BracketRight') {
+        if (this.changeSightRange(e.code==='BracketLeft'?-50:50)) e.preventDefault();
+      }
       if (e.code==='Space' || e.code.startsWith('Arrow')) e.preventDefault();
       this.sound.init();
       this.keys.add(e.code);
@@ -2702,8 +3066,12 @@ class Game {
       if (document.pointerLockElement===this.canvas) {
         this.bumpAim(e.movementX*.0027,-e.movementY*.0025);
       } else if (e.target===this.canvas && !this.awaitMouseCenter) {
-        this.mission.command=[(e.clientX/innerWidth*2-1)*radians(61),(1-e.clientY/innerHeight*2)*radians(30)];
-        if (Math.abs(this.mission.command[0])>=CROSS_LIMIT) this.awaitMouseCenter=true;
+        const side=this.mission.side;
+        const chin=side===CHIN_POST, sperry=isSperryPost(side);
+        const y=1-e.clientY/innerHeight*2;
+        this.mission.command=[(e.clientX/innerWidth*2-1)*radians(sperry?180:chin?89:61),
+          sperry?lerp(...POST_LIMITS[side][1],clamp((y+1)/2,0,1)):y*radians(chin?(y<0?49:29):30)];
+        if (!chin && !sperry && Math.abs(this.mission.command[0])>=CROSS_LIMIT) this.awaitMouseCenter=true;
       } else if (e.clientX/innerWidth>.12 && e.clientX/innerWidth<.88) this.awaitMouseCenter=false;
     });
     for (const event of ['pointerup','pointercancel']) window.addEventListener(event,e=>{
@@ -2711,9 +3079,10 @@ class Game {
       if (e.pointerType!=='touch') this.mouseFire=false;
     });
     this.canvas.addEventListener('wheel',e=>{
-      if (this.state!=='hangar') return;
-      e.preventDefault();
-      this.orbit[2]=clamp(this.orbit[2]*Math.exp(e.deltaY*.001),.57,2.3);
+      if (this.state==='hangar') {
+        e.preventDefault();
+        this.orbit[2]=clamp(this.orbit[2]*Math.exp(e.deltaY*.001),.57,2.3);
+      } else if (this.changeSightRange(Math.sign(e.deltaY)*50)) e.preventDefault();
     },{passive:false});
     $('touch-switch').onclick=()=>{if(this.live())this.mission.beginCross(this.firingInput());};
     const fire=$('touch-fire');
@@ -2800,7 +3169,18 @@ class Game {
   bumpAim(x,y) {
     const m=this.mission;
     if (m.cross) return;
-    m.command=[clamp(m.command[0]+x,-CROSS_LIMIT,CROSS_LIMIT),clamp(m.command[1]+y,-radians(35),radians(35))];
+    const chin=m.side===CHIN_POST, sperry=isSperryPost(m.side), traverse=chin?radians(89):CROSS_LIMIT;
+    const pitch=sperry?POST_LIMITS[m.side][1]:[radians(chin?-49:-35),radians(chin?29:35)];
+    const yaw=m.command[0]+x;
+    m.command=[sperry?wrapAngle(yaw):clamp(yaw,-traverse,traverse),clamp(m.command[1]+y,...pitch)];
+  }
+
+  changeSightRange(delta) {
+    const m=this.mission;
+    if (this.state!=='play' || m.cross || !isSperryPost(m.side)) return false;
+    const gun=m.guns[m.side];
+    gun.rangeYards=clamp(gun.rangeYards+delta,200,800);
+    return true;
   }
 
   pollGamepad(dt) {
@@ -2862,7 +3242,7 @@ class Game {
       const g=m.guns[side], sight=cabin.sightLine(side,g.yaw,g.pitch);
       const yaw=Math.atan2(sight.forward[0],sight.forward[2]);
       const pitch=Math.asin(sight.forward[1]);
-      if (side===0) return {sight,eye:sight.eye,yaw,pitch,glance:0};
+      if (!isWaistPost(side)) return {sight,eye:sight.eye,yaw,pitch,glance:0};
       // Above the pintle stop the gun stays put and the gunner looks along the skin.
       const glance=smooth(clamp((Math.abs(command[0])-GUN_LIMIT)/(CROSS_LIMIT-GUN_LIMIT),0,1));
       const s=cabin.get(side), z=V7_CABIN.waistOrigin-s.base.translation[2];
@@ -2872,30 +3252,32 @@ class Game {
         yaw:yaw+Math.sign(command[0])*glance*radians(aft?72:64),
         pitch:lerp(pitch,clamp(command[1]+(aft?.13:0),-.42,.50),glance)};
     };
-    const active=viewpoint(m.side,m.viewCommand);
+    const cross=m.cross;
+    const fadeTransfer=cross && (!isWaistPost(cross.from) || !isWaistPost(cross.to));
+    const progress=cross ? clamp(cross.elapsed/CROSS_TIME,0,1) : 0;
+    const midpoint=progress>=.5;
+    const active=fadeTransfer
+      ? viewpoint(midpoint?cross.to:cross.from,midpoint?[0,0]:cross.command)
+      : viewpoint(m.side,m.viewCommand);
     const {sight}=active;
     let eye=active.eye, forward=direction(active.yaw,active.pitch);
-    if (m.cross) {
-      const t=smooth(clamp(m.cross.elapsed/CROSS_TIME,0,1));
-      const from=viewpoint(m.cross.from,m.cross.command);
-      const to=viewpoint(m.cross.to,[0,0]);
+    if (cross && !fadeTransfer) {
+      const t=smooth(progress);
+      const from=viewpoint(cross.from,cross.command);
+      const to=viewpoint(cross.to,[0,0]);
       const turn=wrapAngle(to.yaw-from.yaw);
-      const viaTail=m.cross.from===0 || m.cross.to===0;
-      const walkTurn=viaTail || turn<=0 ? turn : turn-2*Math.PI;
+      const walkTurn=turn<=0 ? turn : turn-2*Math.PI;
       const pitch=lerp(from.pitch,to.pitch,t)-Math.sin(Math.PI*t)*.18;
       forward=direction(from.yaw+walkTurn*t,pitch);
-      const progress=Math.sin(Math.PI*t);
-      eye=viaTail
-        ? [lerp(from.eye[0],to.eye[0],t)-lerp(from.eye[0],to.eye[0],t)*progress,
-           lerp(from.eye[1],to.eye[1],t)-.14*progress,lerp(from.eye[2],to.eye[2],t)]
-        : V.add(V.mix(from.eye,to.eye,t),[0,.10*progress,-.18*progress]);
+      const arc=Math.sin(Math.PI*t);
+      eye=V.add(V.mix(from.eye,to.eye,t),[0,.10*arc,-.18*arc]);
     }
     const aim=V.add(sight.eye,V.scale(sight.forward,90));
-    const flutter=m.shake*(m.cross?1:active.glance), tick=m.time;
+    const flutter=m.shake*((cross && !fadeTransfer)?1:active.glance), tick=m.time;
     const jolt=[Math.sin(tick*78)*flutter*.038,Math.sin(tick*103)*flutter*.028,Math.sin(tick*83)*flutter*.017];
     const offset=V.sub(eye,jolt);
-    return {eye:transform(root,offset),forward:transform(root,forward,0),up:transform(root,UP,0),
-      reticle:transform(root,aim)};
+    return {eye:transform(root,offset),forward:transform(root,forward,0),up:transform(root,sight.up??UP,0),
+      reticle:transform(root,aim),fade:fadeTransfer?smooth(1-Math.abs(2*progress-1)):0};
   }
 
   render() {
@@ -2906,7 +3288,9 @@ class Game {
       const [az,el,zoom]=this.orbit;
       const eye=V.add(target,V.scale(direction(az,el),range*1.03*zoom));
       r.begin(eye,V.unit(V.sub(target,eye)),UP,this.crt,this.time,true);
-      r.queueModel(asset,AIRCRAFT_ROOT,this.time*5.35,{paint:AIRCRAFT_SPECS[this.key].camoId});
+      r.queueModel(asset,AIRCRAFT_ROOT,this.time*5.35,
+        {paint:AIRCRAFT_SPECS[this.key].camoId,filter:this.key==='B17G'?keepExternalPart:undefined});
+      if (this.key==='B17G') this.cabin.drawExternalTurrets(identity());
       r.draw();
       this.ctx.clearRect(0,0,this.hud.width,this.hud.height);
       return;
@@ -2919,8 +3303,11 @@ class Game {
     const planes=[...m.wingmen,...m.escorts,...m.enemies];
     for (const a of planes) {
       if (a.hp<=0) continue;
-      const matrix=multiply(modelMatrix(a,V.sub(a.pos,origin)),AIRCRAFT_ROOT);
-      r.queueModel(r.model(a.key),matrix,this.time*5.35,{paint:AIRCRAFT_SPECS[a.key].camoId});
+      const airframe=modelMatrix(a,V.sub(a.pos,origin));
+      const matrix=multiply(airframe,AIRCRAFT_ROOT);
+      r.queueModel(r.model(a.key),matrix,this.time*5.35,
+        {paint:AIRCRAFT_SPECS[a.key].camoId,filter:a.key==='B17G'?keepExternalPart:undefined});
+      if (a.key==='B17G') this.cabin.drawExternalTurrets(airframe);
     }
     this.cabin.draw(root,m.guns,this.time*5.35);
     this.drawTracers(origin);
@@ -2962,6 +3349,10 @@ class Game {
     ctx.setTransform(dpr,0,0,dpr,0,0);
     ctx.clearRect(0,0,w,h);
     if (this.state==='over') return;
+    if (camera.fade>0) {
+      ctx.fillStyle=`rgba(0,0,0,${camera.fade})`;
+      ctx.fillRect(0,0,w,h);
+    }
     const m=this.mission;
     ctx.font=`bold ${w<640?11:13}px monospace`;
     ctx.fillStyle='rgba(4,14,8,.82)';
@@ -2994,12 +3385,13 @@ class Game {
       ctx.strokeRect(barX-.5,y-7.5,barWidth+1,7);
       ctx.fillText(g.jam?'PANE':`${Math.round(g.heat*100)}%`,barX+barWidth+5,y);
     }
+    drawStationDiagram(ctx,m.side,w,compact?statusY+2:heatY+GUN_POSTS.length*18+6,h);
 
     if (m.evasion.order) {
       ctx.textAlign='left';
       ctx.fillStyle='#ffbc78';
       ctx.fillText(m.evasion.order.frontal?'FORMAÇÃO · CURVA EM DESCIDA':'FORMAÇÃO · GUINADA',18,
-        w<590?statusY+72:instrumentBottom+16);
+        w<590?heatY+GUN_POSTS.length*18+8:instrumentBottom+16);
     }
 
     const p=project(this.renderer.vp,camera.reticle);
@@ -3012,10 +3404,13 @@ class Game {
     ctx.strokeStyle=lock?'#ffa451':'#b9ffd1';
     ctx.fillStyle=ctx.strokeStyle;
     ctx.lineWidth=1.15;
-    for (const rings of m.cross?[]:[1,2,3]) {
+    const waist=isWaistPost(m.side), sperry=isSperryPost(m.side);
+    const ringsToDraw=waist?[1,2,3]:m.side===CHIN_POST?[1,2]:sperry?[]:[1];
+    for (const rings of m.cross?[]:ringsToDraw) {
       const r=focal*Math.tan(rings*RING_RAD);
-      ctx.setLineDash(rings===1?[]:[2.5,3]);
+      ctx.setLineDash(waist && rings>1?[2.5,3]:[]);
       ctx.beginPath(); ctx.arc(px,py,r,0,Math.PI*2); ctx.stroke();
+      if (!waist) continue;
       ctx.beginPath();
       for (let i=0;i<8;i++) {
         const a=i*Math.PI/4, cos=Math.cos(a), sin=Math.sin(a);
@@ -3024,14 +3419,27 @@ class Game {
       }
       ctx.stroke();
     }
-    if (!m.cross) ctx.fillRect(px-1.5,py-1.5,3,3);
+    if (!m.cross && (waist || m.side===0)) ctx.fillRect(px-1.5,py-1.5,3,3);
+    if (!m.cross && sperry) {
+      const range=m.guns[m.side].rangeYards, half=focal*5/(range*.9144);
+      const height=focal*.031, width=focal*.072;
+      ctx.beginPath();
+      ctx.moveTo(px-width,py); ctx.lineTo(px+width,py);
+      for (const x of [px-half,px+half]) {
+        ctx.moveTo(x,py-height); ctx.lineTo(x,py+height);
+      }
+      ctx.stroke();
+      ctx.font='10px monospace';
+      ctx.textAlign='left';
+      ctx.fillText(`${m.side===BALL_POST?'K-4':'K-3'} · ${range} yd`,px+width+8,py+4);
+    }
     ctx.font='10px monospace';
-    const radius=focal*Math.tan(3*RING_RAD);
+    const radius=focal*Math.tan((ringsToDraw.at(-1)??2)*RING_RAD);
     const labelSide=px+radius+104 < w ? 1 : -1;
     ctx.textAlign=labelSide>0?'left':'right';
     const labelX=px+labelSide*(radius+6);
-    if (!m.cross) ctx.fillText('RADS',labelX,py+4);
-    if (!m.cross && w>=500) ctx.fillText('1 / 2 / 3',labelX,py+17);
+    if (!m.cross && waist) ctx.fillText('RADS',labelX,py+4);
+    if (!m.cross && waist && w>=500) ctx.fillText('1 / 2 / 3',labelX,py+17);
     if (lock) {
       ctx.font='bold 13px monospace';
       ctx.textAlign='center';
