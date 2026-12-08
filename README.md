@@ -73,6 +73,8 @@ Para detalhar o interior do pacote v7, use os desenhos de fábrica para dimensõ
 
 O 44‑83690 serve de referência fotográfica para a A‑2A. Seu registro de restauração identifica a Bendix exposta como uma réplica em fibra de vidro, por isso a foto de época da Boeing orienta o exterior do nariz. A comparação da Hangar Thirteen entre a aeronave e os kits ajuda a conferir as proporções e os detalhes antes de aplicá-los ao modelo do jogo. [Registro de restauração do 44‑83690](https://npgallery.nps.gov/GetAsset/9a653f1e-3955-4a62-8a33-57bb87e400cf/#page=7) · [Comparação entre kit e aeronave](https://hangarthirteen.org/monograms-1-48-b-17g-plastic-vs-reality/)
 
+O modelo inclui reforços e apoios no compartimento do nariz, cabeamento e painéis no compartimento de rádio, manoplas e articulações na Bendix, um assento tipo selim e apoios para os pés na Cheyenne, plataforma e caixas na Sperry dorsal e suspensão, assento e pedais na ventral. As dimensões desses detalhes foram ajustadas à geometria do pacote v7.
+
 ## Instrumentos, evasão e combate
 
 O HUD usa mostradores de época para velocidade indicada aproximada em mph, giro direcional em graus a partir do norte do mapa, razão de subida ou descida em milhares de pés por minuto e horizonte artificial de arfagem e inclinação lateral. Os mostradores ficam no HUD do artilheiro para leitura durante o voo. [Manual de treinamento do B‑17, painel de instrumentos](https://curioandrelic.com/fieldmanuals/misc-us-aircraft/b-17-pilot-training-manual-for-the-flying-fortress-b17.pdf#page=40). Os caças disparam em rajadas com traçantes azuis da escolta e laranja dos interceptadores. Os rastros acompanham o projétil em 3D e ficam ocultos atrás da fuselagem e das outras superfícies.

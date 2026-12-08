@@ -160,6 +160,50 @@ function makeSperryModels(renderer) {
     roundedFrame(g,Array.from({length:96},(_,i)=>rim(i*Math.PI/48)),UP,.080,.038,true);
     for (const x of [-.52,.52]) g.beam([x,-.03,0],[x,-.32,0],.092);
   });
+  const dorsalStand=shape(renderer,[.29,.31,.23,1],g=>{
+    for (const side of [-1,1]) {
+      const x=side*.42;
+      g.beam([x,-.60,-.13],[x,-.60,.24],.24,.048);
+      g.beam([x,-.56,-.14],[x,-.23,-.14],.037);
+      g.beam([x,-.56,.21],[x,-.26,.21],.037);
+      g.beam([x,-.37,-.27],[x,-.37,.02],.18,.21);
+      g.beam([x,-.254,-.27],[x,-.254,.02],.19,.017);
+      for (const z of [-.22,-.024]) {
+        g.beam([x-side*.082,-.26,z],[x-side*.082,-.34,z],.018);
+      }
+    }
+    g.beam([-.48,-.60,-.14],[.48,-.60,-.14],.070,.045);
+    g.beam([-.45,-.60,.23],[.45,-.60,.23],.075,.046);
+  });
+  const dorsalControls=shape(renderer,dark,g=>{
+    g.beam([-.25,-.17,.07],[.25,-.17,.07],.027);
+    for (const x of [-.23,.23]) {
+      g.cylinder([x,-.19,.07],[x,-.084,.07],.022,18);
+      g.beam([x,-.11,.07],[x,-.11,.104],.018);
+    }
+  });
+  const ballHanger=shape(renderer,dark,g=>{
+    g.cylinder([0,-.07,0],[0,.34,0],.107,40);
+    g.cylinder([0,.06,0],[0,.12,0],.149,40);
+    g.cylinder([0,.28,0],[0,.32,0],.140,40);
+    for (const side of [-1,1]) {
+      g.beam([side*.09,.07,0],[side*.52,-.02,0],.060,.069);
+      g.cylinder([side*.49,-.32,0],[side*.59,-.32,0],.095,32);
+    }
+  });
+  const ballInterior=shape(renderer,dark,g=>{
+    g.beam([-.165,-.195,-.275],[.165,-.195,-.275],.175,.057);
+    g.beam([-.146,-.17,-.34],[.146,-.17,-.34],.104,.057);
+    for (const side of [-1,1]) {
+      const x=side*.22;
+      g.beam([x,-.235,-.26],[x,-.19,.21],.027);
+      g.beam([x,-.18,.21],[x,-.166,.34],.069,.025);
+      g.beam([x,-.152,.04],[x,-.092,.16],.030);
+      g.cylinder([x,-.152,.04],[x,-.050,.04],.022,18);
+      g.beam([side*.15,.305,-.32],[side*.15,.375,-.30],.023);
+      g.beam([side*.15,.375,-.30],[side*.28,.375,-.22],.024);
+    }
+  });
   const gunBody=shape(renderer,dark,g=>{
     g.beam([0,.015,.22],[0,.015,-.13],.108,.100);
     g.beam([0,.015,.10],[0,.075,.05],.058);
@@ -178,7 +222,8 @@ function makeSperryModels(renderer) {
     g.quad([-.08,0,0],[.08,0,0],[.025,0,-.18],[-.025,0,-.18]);
     g.quad([0,-.08,0],[0,.08,0],[0,.025,-.18],[0,-.025,-.18]);
   },null,[.9,.48,.14]);
-  return {dome,domeFrame,ball,ballGlass,ballWindow,ballBearing,gunBody,optic,opticGlass,flash};
+  return {dome,domeFrame,dorsalStand,dorsalControls,ball,ballGlass,ballWindow,ballBearing,
+    ballHanger,ballInterior,gunBody,optic,opticGlass,flash};
 }
 
 function quaternionFromFrame(x,y,z) {
@@ -335,6 +380,59 @@ function createCabinDetails(r) {
         g.beam([x-.043,.222,z],[x+.043,.222,z],.019);
         g.beam([x,.225,z],[x,.35,z+.11],.016);
       }
+    }),
+    shape(r,[.31,.34,.27,1],g=>{
+      for (const side of [-1,1]) {
+        for (const z of [12.54,13.02,13.49,13.95]) {
+          g.beam([side*.54,-.42,z],[side*.65,-.26,z],.027);
+          g.beam([side*.65,-.26,z],[side*.68,-.10,z],.027);
+        }
+        g.beam([side*.53,-.439,12.47],[side*.53,-.439,14.48],.056,.032);
+        g.beam([side*.55,.256,-5.39],[side*.29,.256,-6.99],.038);
+        const pad=[side*.205,.29,-6.60];
+        g.beam(pad,[pad[0],.29,-6.88],.13,.052);
+      }
+      g.beam([-.30,-.045,13.24],[-.30,-.045,13.77],.026);
+      g.beam([-.30,-.045,13.76],[-.65,-.045,13.76],.026);
+      g.beam([-.63,-.11,13.57],[-.63,-.43,13.57],.026);
+      g.beam([-.28,-.44,2.25],[.28,-.44,2.25],.097,.048);
+      g.beam([-.39,-.16,2.22],[-.39,-.07,2.22],.047,.066);
+      g.beam([0,.25,-6.20],[0,.442,-6.26],.048);
+      g.cylinder([0,.258,-6.20],[0,.291,-6.20],.077,20);
+    }),
+    shape(r,[.24,.20,.14,1],g=>{
+      ellipsoidSkin(g,[0,.469,-6.205],[.151,.041,.119],16,32);
+      ellipsoidSkin(g,[0,.46,-6.308],[.061,.032,.122],14,28);
+    }),
+    shape(r,[.13,.16,.13,1],g=>{
+      // Keep the cable bundles against the sides, clear of the central passage.
+      for (const side of [-1,1]) {
+        for (const y of [.27,.297]) {
+          g.beam([side*.804,y,2.23],[side*.804,y,3.83],.012);
+          g.beam([side*.82,y,-2.34],[side*.82,y,-1.33],.012);
+          g.beam([side*.585,y-.30,12.50],[side*.585,y-.30,14.03],.011);
+        }
+        for (const z of [2.36,2.82,3.27,3.73]) {
+          g.beam([side*.79,.253,z],[side*.79,.312,z],.016);
+        }
+      }
+      for (const z of [3.01,3.30,3.58]) {
+        g.beam([.475,.05,z-.115],[.475,.05,z+.115],.145,.033);
+        for (const dz of [-.08,.017,.085]) {
+          g.cylinder([.466,.022,z+dz],[.443,.022,z+dz],.018,14);
+        }
+        for (const y of [.067,.081,.095]) g.beam([.453,y,z-.095],[.453,y,z+.055],.006);
+      }
+    }),
+    shape(r,[.64,.65,.53,1],g=>{
+      for (const side of [-1,1]) {
+        for (const z of [12.54,13.02,13.49,13.95]) {
+          g.cylinder([side*.645,-.255,z],[side*.632,-.255,z],.007,12);
+        }
+        for (const z of [-6.63,-6.68,-6.73,-6.78,-6.83]) {
+          g.beam([side*.156,.319,z],[side*.253,.319,z],.009);
+        }
+      }
     })
   ];
 }
@@ -457,6 +555,14 @@ class WaistCabin {
         }
       }
     });
+    this.chinFlange=shape(renderer,[.34,.37,.33,1],g=>{
+      const rim=Array.from({length:96},(_,i)=>skin(.055,i*Math.PI/48,.011));
+      roundedFrame(g,rim,UP,.034,.031,true);
+      for (let i=0;i<24;i++) {
+        const a=i*Math.PI/12, p=skin(.087,a,.006);
+        g.cylinder(p,V.add(p,[.008*Math.sin(a),0,.008*Math.cos(a)]),.008,12);
+      }
+    });
     this.chinSight = shape(renderer,[.21,.22,.18,1],g=>{
       g.beam([0,.052,0],[0,.135,0],.040,.044);
       g.beam([-.065,.059,0],[.065,.059,0],.025,.047);
@@ -479,7 +585,17 @@ class WaistCabin {
       g.beam(hinge,elbow,.041,.045);
       g.beam(elbow,control,.046,.048);
       g.beam([-.16,control[1],control[2]],[.16,control[1],control[2]],.028);
-      for (const x of [-.16,.16]) g.cylinder([x,-.175,control[2]],[x,-.062,control[2]],.023,16);
+      g.cylinder([.48,-.392,14.04],[.48,-.373,14.04],.040,24);
+      g.cylinder([0,-.162,14.55],[0,-.096,14.55],.035,24);
+      for (const x of [-.16,.16]) {
+        g.cylinder([x,-.175,control[2]],[x,-.062,control[2]],.023,24);
+        for (const y of [-.158,-.141,-.124,-.107,-.090]) {
+          g.cylinder([x,y,control[2]],[x,y+.005,control[2]],.025,24);
+        }
+        g.beam([x,-.090,14.528],[x,-.116,14.515],.012);
+      }
+      roundedFrame(g,[[.462,-.398,14.075],[.367,-.369,14.20],[.266,-.279,14.33],[.177,-.192,14.44],
+        [.087,-.157,14.512],[0,-.162,14.55]],[1,0,0],.012);
     });
     this.tailSight = shape(renderer,[.18,.19,.18,1],g => {
       const [,y,z]=TAIL_REFLECTOR, foot=y-TAIL_GLASS_HALF_HEIGHT-.010;
@@ -501,15 +617,31 @@ class WaistCabin {
       roundedFrame(g,Array.from({length:36},(_,i)=>smoothProfile(arch,i/35)),[0,0,1],.035,.045);
       g.beam(arch[0],arch.at(-1),.055,.065);
       g.quad([-.31,.44,-7.055],[.31,.44,-7.055],[.31,.57,-7.055],[-.31,.57,-7.055]);
+      for (const side of [-1,1]) {
+        g.beam([side*.28,.29,-6.65],[side*.31,.43,-7.07],.037,.044);
+        g.beam([side*.28,.32,-6.67],[side*.31,.52,-7.055],.027);
+        for (const x of [.19,.27]) {
+          for (const y of [.463,.545]) {
+            g.cylinder([side*x,y,-7.053],[side*x,y,-7.047],.009,12);
+          }
+        }
+      }
     });
     this.supports = this.stations.map(s => shape(renderer,[.32,.35,.27,1],g => {
       const x = s.side*Math.abs(s.base.translation[0]), z = V7_CABIN.waistOrigin-s.base.translation[2];
-      const wallX = x+s.side*.49, supportY=s.base.translation[1]-.19;
+      const wallX = x+s.side*.49, supportY=s.base.translation[1]-.19, innerX=wallX-s.side*.048;
       g.beam([wallX,-.232,z-.24],[wallX,-.232,z+.24],.072,.061);
       g.beam([wallX,-.237,z],[x,supportY,z],.052,.050);
       g.beam([wallX,-.237,z-.20],[x,supportY,z],.036);
       g.beam([wallX,-.237,z+.20],[x,supportY,z],.036);
       g.beam([x,supportY-.053,z],[x,supportY+.043,z],.085);
+      g.cylinder([x,supportY+.021,z],[x,supportY+.038,z],.061,26);
+      for (const dz of [-.20,.20]) {
+        g.beam([wallX,-.20,z+dz],[wallX,-.31,z+dz],.077,.046);
+        for (const y of [-.213,-.294]) {
+          g.cylinder([wallX,y,z+dz],[innerX,y,z+dz],.011,12);
+        }
+      }
     }));
   }
 
@@ -521,7 +653,7 @@ class WaistCabin {
 
   showInterior(name) {
     return name !== 'Interior_lining' && name !== 'Interior_ribs' &&
-      name !== 'Interior_longitudinal_stringers' && name !== 'Waist_floor' &&
+      name !== 'Interior_longitudinal_stringers' && name !== 'Waist_floor' && name !== 'Tail_gunner_seat' &&
       !/^Chin_(left|right)_(barrel|grips|yoke)$/.test(name) && !/^(Dorsal|Ball)_(left|right)(_|$)/.test(name) &&
       !name.startsWith('Interior_Waist_') && !name.startsWith('Bulkhead_doorframe_1.55') &&
       !name.startsWith('Bulkhead_doorframe_5.55');
@@ -674,12 +806,16 @@ class WaistCabin {
       const dome=multiply(root,attitude(g.yaw,0,0,V.add(pivot,[0,-.23,0])));
       r.queue(parts.dome,dome);
       r.queue(parts.domeFrame,dome);
+      if (interior) r.queue(parts.dorsalStand,dome);
     } else {
       const ball=multiply(root,attitude(g.yaw,g.pitch,0,pivot));
       r.queue(parts.ball,ball);
       r.queue(parts.ballGlass,ball);
       r.queue(parts.ballWindow,ball);
-      r.queue(parts.ballBearing,multiply(root,attitude(g.yaw,0,0,V.add(pivot,[0,.22,0]))));
+      const bearing=multiply(root,attitude(g.yaw,0,0,V.add(pivot,[0,.22,0])));
+      r.queue(parts.ballBearing,bearing);
+      r.queue(parts.ballHanger,bearing);
+      if (interior) r.queue(parts.ballInterior,ball);
     }
     for (const station of this.gunsAt(side)) {
       const gun=this.gun(station,g.yaw,g.pitch,g.recoil);
@@ -689,6 +825,7 @@ class WaistCabin {
       }
     }
     if (interior) {
+      if (side===DORSAL_POST) r.queue(parts.dorsalControls,multiply(root,attitude(g.yaw,g.pitch,0,pivot)));
       const sight=this.sightLine(side,g.yaw,g.pitch);
       const center=V.add(sight.eye,V.scale(sight.forward,side===BALL_POST?.32:.24));
       const optic=multiply(root,attitude(g.yaw,g.pitch,0,center));
@@ -701,6 +838,7 @@ class WaistCabin {
     const housing=multiply(root,attitude(yaw,0,0,CHIN_HOUSING_ORIGIN));
     this.renderer.queue(this.chinHousing,housing,5);
     this.renderer.queue(this.chinCovers,housing);
+    this.renderer.queue(this.chinFlange,housing);
   }
 
   drawExternalTurrets(root) {
