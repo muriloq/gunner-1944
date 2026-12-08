@@ -141,6 +141,21 @@ CORE = r"""() => {
   const sunNormal=V.unit(V.add([0,0,-1],V.unit([-.4,.82,.45])));
   check(shine(sunNormal,1)>shine(sunNormal,0)+50 && shine(sunNormal,1)>shine([0,0,-1],1)+50,
     'glass produces a stronger reflection only at the specular angle');
+  const silhouette=shape(r,[.3,.3,.3,1],geo=>geo.quad([-8,-8,0],[8,-8,0],[8,8,0],[-8,8,0]));
+  const contactPixel=(range,mark)=>{
+    r.begin([0,0,0],[0,0,1],UP,false,0,false);
+    r.contactMark=mark;
+    r.queue(silhouette,trs({translation:[0,0,range]}));
+    r.draw();
+    const pixel=new Uint8Array(4);
+    r.gl.readPixels(g.canvas.width>>1,g.canvas.height>>1,1,1,r.gl.RGBA,r.gl.UNSIGNED_BYTE,pixel);
+    return pixel;
+  };
+  const nearRed=contactPixel(50,1), red=contactPixel(280,1);
+  const orangeContact=contactPixel(1200,1), friendly=contactPixel(420,2);
+  check(nearRed[0]>140 && nearRed[0]>4*nearRed[1] && red[0]>240 && red[1]<65 &&
+    orangeContact[0]>240 && orangeContact[1]>130 && friendly[2]>240 && friendly[0]<65,
+    'enemy aircraft stay red or orange at every distance, and distant allies stay blue');
 
   const reports=[];
   const contacts=new Mission(c,{...sounds,radioCall(text,options){reports.push({text,...options});}},777);
@@ -680,6 +695,36 @@ CORE = r"""() => {
   g.crt=false;
   g.start(false);
   const m=g.mission, base=m.player.pos;
+  for (const [w,h,touch] of [[1152,720,false],[390,844,true]]) {
+    const demoPanels=stationLayout(w,h,false);
+    const playPanels=stationLayout(w,h,touch,CHIN_POST);
+    check(demoPanels.map(p=>p.side).join() === [1,CHIN_POST,-1,DORSAL_POST,0,BALL_POST].join() &&
+      playPanels.every((p,i)=>p.side===demoPanels[i].side),'station numbering matches in the demo and play');
+    const focus=playPanels.find(p=>p.side===CHIN_POST);
+    check(demoPanels.every(p=>p.w===demoPanels[0].w && p.h===demoPanels[0].h) &&
+      playPanels.filter(p=>p.side!==CHIN_POST).every(p=>p.h*p.w<focus.h*focus.w*.35) &&
+      playPanels.every(p=>p.x>=0 && p.x+p.w<=w && p.y>=0 && p.y+p.h<h),
+      'the selected station alone is enlarged in desktop and mobile play');
+  }
+  const zoomRoot=modelMatrix(m.player,[0,0,0]), zoomCamera=g.camera(zoomRoot);
+  const aim=V.unit(V.sub(zoomCamera.reticle,zoomCamera.eye));
+  const zoomContact=(range,angle=0)=>{
+    const right=V.unit(V.cross(zoomCamera.up,aim));
+    const ray=V.add(V.scale(aim,Math.cos(angle)),V.scale(right,Math.sin(angle)));
+    const position=V.add(zoomCamera.eye,V.scale(ray,range));
+    return [{plane:{id:'zoom-test'},airframe:trs({translation:position})}];
+  };
+  const fov=(range,angle=0)=>g.activeFieldOfView(zoomRoot,zoomCamera,zoomContact(range,angle),.1);
+  check(close(fov(551),FOV) && close(fov(549,radians(5)),FOV),'zoom waits for range and alignment');
+  const firstZoom=fov(549);
+  check(firstZoom<FOV && g.zoom<AUTO_ZOOM && fov(430,radians(5))<firstZoom,
+    'zoom eases in and holds an aligned contact without flicker');
+  for (let i=0;i<12;i++) fov(549);
+  check(close(g.zoom,2.5,.001),'zoom reaches 2.5× just inside the firing range');
+  const zoomed=g.zoom;
+  fov(430,radians(8));
+  check(g.zoom<zoomed && g.zoom>1,'zoom eases out after the target leaves the reticle');
+  g.zoom=1; g.zoomSide=null; g.zoomTarget=null;
   const fighterSounds=[];
   m.sound={...sounds,playFighterShot(distance,pan,doppler){fighterSounds.push({distance,pan,doppler});}};
   const dot=(x,y,z)=>V.add(base,[x,y,z]);
@@ -890,7 +935,7 @@ CONTROLS = r"""() => {
   g.start(false);
   const m=g.mission;
   m.groups=[]; m.nextWave=1000;
-  const first=stationLayout(innerWidth,innerHeight,false)[0];
+  const first=stationLayout(innerWidth,innerHeight,false,m.side)[0];
   g.canvas.dispatchEvent(new PointerEvent('pointermove',{pointerType:'mouse',
     clientX:first.x+first.w*.55,clientY:first.y+first.h*.5,bubbles:true}));
   check(m.command[0]>0,'mouse fallback');
@@ -907,9 +952,11 @@ CONTROLS = r"""() => {
   check(m.cross,'Q');
   for(let i=0;i<16;i++)tick(125);
   check(!m.cross && m.side===-1,'cross at 8 simulated FPS');
-  key('keydown','Digit5'); key('keyup','Digit5');
-  check(m.side===DORSAL_POST && !m.cross,'number key jumps to the upper Sperry');
-  const portPanel=stationLayout(innerWidth,innerHeight,false)[1];
+  for (const [digit,side] of [[2,CHIN_POST],[3,-1],[5,0]]) {
+    key('keydown','Digit'+digit); key('keyup','Digit'+digit);
+    check(m.side===side && !m.cross,'number key jumps to the matching station '+digit);
+  }
+  const portPanel=stationLayout(innerWidth,innerHeight,false,m.side).find(panel=>panel.side===-1);
   g.canvas.dispatchEvent(new PointerEvent('pointerdown',{pointerType:'mouse',button:0,
     clientX:portPanel.x+20,clientY:portPanel.y+10,bubbles:true}));
   check(m.side===-1 && !g.mouseFire,'click another pane selects without firing');
@@ -1123,7 +1170,7 @@ def main():
         assert mobile.evaluate('positionFiring.mission.ammo < 600')
         cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
         assert mobile.evaluate('!positionFiring.touchFire')
-        panel = mobile.evaluate("stationLayout(innerWidth,innerHeight,true)[1]")
+        panel = mobile.evaluate("stationLayout(innerWidth,innerHeight,true,positionFiring.mission.side).find(p=>p.side===positionFiring.mission.side)")
         x, y = panel['x']+30, panel['y']+40
         cdp.send('Input.dispatchTouchEvent', {'type':'touchStart','touchPoints':[{'x':x,'y':y}]})
         cdp.send('Input.dispatchTouchEvent', {'type':'touchMove','touchPoints':[{'x':x+35,'y':y+9}]})

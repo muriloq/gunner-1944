@@ -68,7 +68,7 @@ class V7Renderer {
       uniform sampler2D tex;
       uniform bool textured, crt;
       uniform float glass;
-      uniform int paint;
+      uniform int paint, contactMark;
       void main() {
         vec3 n = normalize(N), v = normalize(eye-P);
         if (dot(n,v)<0.0) n = -n;
@@ -101,9 +101,17 @@ class V7Renderer {
             + glass*(vec3(.59,.70,.78)*(.23*horizon)+vec3(1.0,.88,.70)*(.40*halo+glint));
           alpha = clamp(alpha*.58+glass*(.27*fresnel+.07*horizon+.11*halo+.35*glint),0.0,.69);
         }
-        float fog = smoothstep(210.0,3400.0,length(P-eye));
+        float distance = length(P-eye);
+        float fog = smoothstep(210.0,3400.0,distance);
         c = mix(c,vec3(.46,.60,.67),fog*.83);
         if (crt) c = vec3(.16,1.0,.43)*(dot(c,vec3(.2126,.7152,.0722))*.86);
+        if (contactMark==1) {
+          vec3 hostile=mix(vec3(1.0,.16,.11),vec3(1.0,.62,.20),smoothstep(250.0,700.0,distance));
+          float detail=clamp(lit+sheen,.62,1.0);
+          c=hostile*mix(detail,1.0,smoothstep(130.0,255.0,distance));
+        } else if (contactMark==2) {
+          c=mix(c,vec3(.12,.47,1.0),smoothstep(130.0,255.0,distance));
+        }
         gl_FragColor = vec4(c,alpha);
       }`;
     this.program = this.compile(vertex, fragment);
@@ -128,7 +136,7 @@ class V7Renderer {
          gl_FragColor=vec4(c,1.);
        }`);
     this.a = Object.fromEntries(['position','normal','uv'].map(k => [k,gl.getAttribLocation(this.program,k)]));
-    this.u = Object.fromEntries(['vp','world','eye','color','emissive','tex','textured','crt','paint','glass'].map(k => [k,gl.getUniformLocation(this.program,k)]));
+    this.u = Object.fromEntries(['vp','world','eye','color','emissive','tex','textured','crt','paint','glass','contactMark'].map(k => [k,gl.getUniformLocation(this.program,k)]));
     this.skyA = gl.getAttribLocation(this.skyProgram, 'p');
     this.skyU = Object.fromEntries(['forward','right','up','aspect','time','halfView','crt','hangar'].map(k => [k,gl.getUniformLocation(this.skyProgram,k)]));
     this.skyTriangle = this.buffer(new Float32Array([-1,-1,3,-1,-1,3]));
@@ -302,7 +310,7 @@ class V7Renderer {
   }
 
   queue(mesh, matrix, paint = 0) {
-    const item = {mesh, matrix, paint};
+    const item = {mesh, matrix, paint, contactMark:this.contactMark};
     if (this.frustum) {
       const {center,half}=mesh.bounds ??= meshBounds(mesh);
       item.center=transform(matrix,center);
@@ -324,7 +332,7 @@ class V7Renderer {
     const dpr = Math.min(window.devicePixelRatio || 1,1.5);
     const w = Math.max(1,Math.round(c.clientWidth*dpr)), h = Math.max(1,Math.round(c.clientHeight*dpr));
     if (c.width !== w || c.height !== h) { c.width=w; c.height=h; }
-    if (!reuseScene) { this.opaque = []; this.alpha = []; }
+    if (!reuseScene) { this.opaque = []; this.alpha = []; this.contactMark = 0; }
     this.eye = eye;
     const x=panel?Math.round(panel.x*dpr):0, y=panel?h-Math.round((panel.y+panel.h)*dpr):0;
     const viewWidth=panel?Math.max(1,Math.round((panel.x+panel.w)*dpr)-x):w;
@@ -337,7 +345,7 @@ class V7Renderer {
     gl.disable(gl.DEPTH_TEST);
     gl.useProgram(this.skyProgram);
     const right = V.unit(V.cross(up,forward)), vertical = V.cross(forward,right);
-    const u = this.skyU, fov=hangar?HANGAR_FOV:FOV;
+    const u = this.skyU, fov=hangar?HANGAR_FOV:(panel?.fov??FOV);
     gl.uniform3fv(u.forward,forward); gl.uniform3fv(u.right,right); gl.uniform3fv(u.up,vertical);
     gl.uniform1f(u.aspect,viewWidth/viewHeight); gl.uniform1f(u.time,time); gl.uniform1i(u.crt,crt); gl.uniform1i(u.hangar,hangar);
     gl.uniform1f(u.halfView,Math.tan(fov/2));
@@ -361,12 +369,13 @@ class V7Renderer {
     const visible = ({center,half})=>!this.frustum || this.frustum.every(([x,y,z,d])=>
       x*center[0]+y*center[1]+z*center[2]+d+
         Math.abs(x)*half[0]+Math.abs(y)*half[1]+Math.abs(z)*half[2]>=0);
-    const draw = ({mesh,matrix,paint}) => {
+    const draw = ({mesh,matrix,paint,contactMark}) => {
       const m = mesh.material;
       gl.uniformMatrix4fv(u.world,false,matrix);
       gl.uniform4fv(u.color,m.color);
       gl.uniform3fv(u.emissive,m.emissive || [0,0,0]);
       gl.uniform1i(u.paint,paint);
+      gl.uniform1i(u.contactMark,contactMark);
       gl.uniform1f(u.glass,m.glass??0);
       gl.uniform1i(u.textured,Boolean(mesh.texture));
       if (mesh.texture) gl.bindTexture(gl.TEXTURE_2D,mesh.texture);

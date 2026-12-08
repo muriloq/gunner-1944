@@ -1,13 +1,38 @@
 const URL_OPTIONS = new URLSearchParams(location.search);
 const RING_RAD = .035; // Small-angle approximation to the period 35-mil reference.
 const smooth = t => t*t*(3-2*t);
-function stationLayout(width,height,touch) {
+const AUTO_ZOOM = 2.5;
+const ZOOM_ACQUIRE = Math.cos(radians(4));
+const ZOOM_RELEASE = Math.cos(radians(6));
+const STATION_PANEL_ORDER = [1,CHIN_POST,-1,DORSAL_POST,0,BALL_POST];
+
+function stationLayout(width,height,touch,active=null) {
   const columns=width>=700 || width>height ? 3 : 2;
-  const rows=GUN_POSTS.length/columns, gap=4, top=51;
+  const rows=STATION_PANEL_ORDER.length/columns, gap=4, top=51;
   const footer=Math.min(165,Math.max(72,height*.23))+(touch?60:0);
+  if (active!==null) {
+    const usableHeight=Math.max(1,height-top-footer-gap);
+    const landscape=columns===3;
+    const largeWidth=landscape?(width-gap*3)*.67:width-gap*2;
+    const largeHeight=landscape?usableHeight:usableHeight*.58;
+    const previewX=landscape?largeWidth+gap*2:gap;
+    const previewY=landscape?top:top+largeHeight+gap;
+    const previewWidth=width-previewX-gap;
+    const previewHeight=landscape?usableHeight:usableHeight-largeHeight-gap;
+    const across=landscape?2:3, down=landscape?3:2;
+    const h=Math.max(1,(previewHeight-gap*(down-1))/down);
+    let preview=0;
+    return STATION_PANEL_ORDER.map(side=>{
+      if (side===active) return {side,x:gap,y:top,w:largeWidth,h:largeHeight};
+      const col=preview%across, row=Math.floor(preview++/across);
+      const count=row===down-1?5-row*across:across;
+      const w=(previewWidth-gap*(count-1))/count;
+      return {side,x:previewX+col*(w+gap),y:previewY+row*(h+gap),w,h};
+    });
+  }
   const w=(width-gap*(columns+1))/columns;
   const h=Math.max(1,(height-top-footer-gap*rows)/rows);
-  return GUN_POSTS.map((side,i)=>({side,x:gap+(i%columns)*(w+gap),y:top+Math.floor(i/columns)*(h+gap),w,h}));
+  return STATION_PANEL_ORDER.map((side,i)=>({side,x:gap+(i%columns)*(w+gap),y:top+Math.floor(i/columns)*(h+gap),w,h}));
 }
 
 const keepExternalPart = name => name!=='Exterior_fuselage' && name!=='Exterior_fin' && name!=='Exterior_chin_fairing' &&
@@ -49,6 +74,9 @@ class Game {
     this.idle=0;
     this.accumulator=0;
     this.time=0;
+    this.zoom=1;
+    this.zoomTarget=null;
+    this.zoomSide=null;
     this.voice=true;
     this.language='pt-BR';
     try {
@@ -126,7 +154,7 @@ class Game {
       if (this.state==='play' && !e.repeat) {
         if (e.code==='KeyQ') this.mission.beginCross(this.firingInput());
         const index=/^Digit([1-6])$/.exec(e.code);
-        if (index) this.jumpToPost(GUN_POSTS[Number(index[1])-1]);
+        if (index) this.jumpToPost(STATION_PANEL_ORDER[Number(index[1])-1]);
       }
       if (e.code==='BracketLeft' || e.code==='BracketRight') {
         if (this.changeSightRange(e.code==='BracketLeft'?-50:50)) e.preventDefault();
@@ -262,6 +290,9 @@ class Game {
     this.sound.stopFighterEngines();
     this.release();
     this.releaseFireAfterJump=false;
+    this.zoom=1;
+    this.zoomTarget=null;
+    this.zoomSide=null;
     this.state=demo?'demo':'play';
     this.mission=new Mission(this.cabin,this.sound,Number(URL_OPTIONS.get('seed') || (Date.now()>>>0)));
     this.accumulator=0;
@@ -308,8 +339,9 @@ class Game {
     if (m.cross) return;
     const chin=m.side===CHIN_POST, sperry=isSperryPost(m.side), traverse=chin?radians(89):CROSS_LIMIT;
     const pitch=sperry?POST_LIMITS[m.side][1]:[radians(chin?-49:-35),radians(chin?29:35)];
-    const yaw=m.command[0]+x;
-    m.command=[sperry?wrapAngle(yaw):clamp(yaw,-traverse,traverse),clamp(m.command[1]+y,...pitch)];
+    const magnification=this.zoomSide===m.side?this.zoom:1;
+    const yaw=m.command[0]+x/magnification;
+    m.command=[sperry?wrapAngle(yaw):clamp(yaw,-traverse,traverse),clamp(m.command[1]+y/magnification,...pitch)];
   }
 
   changeSightRange(delta) {
@@ -344,7 +376,7 @@ class Game {
   panelAt(event) {
     const {left,top,width,height}=this.canvas.getBoundingClientRect();
     const x=event.clientX-left, y=event.clientY-top;
-    const panel=stationLayout(width,height,matchMedia('(pointer: coarse)').matches).find(p=>
+    const panel=stationLayout(width,height,matchMedia('(pointer: coarse)').matches,this.mission.side).find(p=>
       x>=p.x && x<p.x+p.w && y>=p.y && y<p.y+p.h);
     return panel && {...panel,px:x-panel.x,py:y-panel.y};
   }
@@ -386,7 +418,7 @@ class Game {
       }
       if (this.live()) this.mission.updateEnemyAudio();
     }
-    this.render();
+    this.render(Math.min(dt,.1));
   }
 
   camera(root,side=this.mission.side) {
@@ -419,7 +451,38 @@ class Game {
       reticle:transform(root,aim),fade};
   }
 
-  render() {
+  activeFieldOfView(root,camera,contacts,dt) {
+    const m=this.mission;
+    if (this.zoomSide!==m.side || m.cross) {
+      this.zoomSide=m.side;
+      this.zoom=1;
+      this.zoomTarget=null;
+      if (m.cross) return FOV;
+    }
+    const reticleDirection=V.unit(V.sub(camera.reticle,camera.eye));
+    let nearest=null, best=ZOOM_ACQUIRE;
+    const eye=inversePoint(root,camera.eye);
+    if (V.dot(reticleDirection,camera.forward)>Math.cos(radians(12))) {
+      for (const {airframe,plane} of contacts) {
+        const position=[airframe[12],airframe[13],airframe[14]];
+        const offset=V.sub(position,camera.eye), range=V.length(offset);
+        if (range>DEFENSIVE_RANGE || range<1) continue;
+        const alignment=V.dot(V.scale(offset,1/range),reticleDirection);
+        const tracked=plane.id===this.zoomTarget;
+        if (alignment<(tracked?ZOOM_RELEASE:best)) continue;
+        if (this.cabin.structure.hit(eye,inversePoint(root,position))) continue;
+        nearest=plane.id;
+        best=alignment;
+        if (tracked) break;
+      }
+    }
+    this.zoomTarget=nearest;
+    const target=nearest===null?1:AUTO_ZOOM;
+    this.zoom=lerp(this.zoom,target,-Math.expm1(-dt*(nearest===null?6:9)));
+    return 2*Math.atan(Math.tan(FOV/2)/this.zoom);
+  }
+
+  render(dt=0) {
     const r=this.renderer;
     if (this.state==='hangar') {
       const asset=r.model(this.key), {center,range}=asset.doc.extras.camera;
@@ -439,18 +502,24 @@ class Game {
     const root=attitude(m.player.yaw,m.player.pitch+flex*.005,m.player.roll+flex*.011,[0,0,0]);
     const width=this.hud.clientWidth, height=this.hud.clientHeight;
     const touch=this.state==='play' && matchMedia('(pointer: coarse)').matches;
-    const panels=stationLayout(width,height,touch);
-    const first=panels[0], camera=this.camera(root,first.side);
+    const active=this.state==='play'?m.side:null;
+    const panels=stationLayout(width,height,touch,active);
+    const contacts=[[m.wingmen,2],[m.escorts,2],[m.enemies,1]].flatMap(([planes,mark])=>
+      planes.filter(plane=>plane.hp>0).map(plane=>({plane,mark,airframe:modelMatrix(plane,V.sub(plane.pos,origin))})));
+    for (const panel of panels) {
+      panel.camera=this.camera(root,panel.side);
+      if (panel.side===active) panel.fov=this.activeFieldOfView(root,panel.camera,contacts,dt);
+    }
+    const first=panels[0], camera=first.camera;
     const matrices=[r.begin(camera.eye,camera.forward,camera.up,this.crt,this.time,false,first)];
-    const planes=[...m.wingmen,...m.escorts,...m.enemies];
-    for (const a of planes) {
-      if (a.hp<=0) continue;
-      const airframe=modelMatrix(a,V.sub(a.pos,origin));
+    for (const {plane:a,mark,airframe} of contacts) {
+      r.contactMark=mark;
       const matrix=multiply(airframe,AIRCRAFT_ROOT);
       r.queueModel(r.model(a.key),matrix,this.time*5.35,
         {paint:AIRCRAFT_SPECS[a.key].camoId,filter:a.key==='B17G'?keepExternalPart:undefined});
       if (a.key==='B17G') this.cabin.drawExternalTurrets(airframe);
     }
+    r.contactMark=0;
     this.cabin.draw(root,m.guns,this.time*5.35);
     this.drawTracers(origin);
     for (const e of m.effects) {
@@ -463,9 +532,8 @@ class Game {
       }
     }
     r.draw();
-    first.camera=camera;
     for (const panel of panels.slice(1)) {
-      const view=panel.camera=this.camera(root,panel.side);
+      const view=panel.camera;
       matrices.push(r.begin(view.eye,view.forward,view.up,this.crt,this.time,false,panel,true));
       r.draw();
     }
@@ -498,7 +566,7 @@ class Game {
     ctx.clearRect(0,0,w,h);
     if (this.state==='over') return;
     const m=this.mission, l=this.labels, demo=this.state==='demo';
-    const footer=panels.at(-1).y+panels.at(-1).h+3;
+    const footer=Math.max(...panels.map(panel=>panel.y+panel.h))+3;
     ctx.fillStyle='#091612';
     ctx.fillRect(0,0,w,48);
     ctx.fillRect(0,footer,w,h-footer);
@@ -542,13 +610,13 @@ class Game {
     }
   }
 
-  drawPanel({side,x,y,w,h,camera},matrix,index,selected) {
+  drawPanel({side,x,y,w,h,camera,fov=FOV},matrix,index,selected) {
     const ctx=this.ctx, m=this.mission, l=this.labels, gun=m.guns[side];
     const p=project(matrix,camera.reticle);
     const look=V.sub(camera.reticle,camera.eye), right=V.unit(V.cross(camera.up,camera.forward));
     const ndcX=p?p[0]:Math.sign(V.dot(look,right))*2;
     const ndcY=p?p[1]:Math.sign(V.dot(look,camera.up))*.48;
-    const focal=h*.5/Math.tan(FOV/2), waist=isWaistPost(side), sperry=isSperryPost(side);
+    const focal=h*.5/Math.tan(fov/2), waist=isWaistPost(side), sperry=isSperryPost(side);
     const px=clamp(w*(.5+ndcX/2),6,w-6), py=clamp(h*(.5-ndcY/2),22,Math.max(22,h-17));
     const warning=selected && m.warning;
     ctx.save();
@@ -596,7 +664,7 @@ class Game {
     ctx.fillStyle=selected?'#b9ffd1':'#d4ded8';
     ctx.fillText(`${index+1} ${l.stations[side]}`,6,14,w-55);
     ctx.textAlign='right';
-    ctx.fillText(selected?l.playerControl:l.aiControl,w-6,14);
+    ctx.fillText(selected?(this.zoom>1.1?`${this.zoom.toFixed(1)}× · ${l.playerControl}`:l.playerControl):l.aiControl,w-6,14);
     ctx.fillStyle=gun.jam || gun.overheated?'#ffad65':'#a6d6b6';
     ctx.fillText(gun.jam?l.jam:gun.overheated?l.hot:`${l.heat} ${Math.round(gun.heat*100)}%`,w-6,h-4,w*.5);
     ctx.textAlign='left';
