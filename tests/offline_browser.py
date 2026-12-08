@@ -45,6 +45,81 @@ CORE = r"""() => {
     .every(mesh=>mesh.material.glass>0 && mesh.material.blend) &&
     !c.chinHousing.material.glass && !c.sperry.flash.material.glass,
     'glass is distinct from opaque metal and translucent flash');
+  const turretShells=new Map([
+    [CHIN_POST,[c.chinHousing,c.chinCovers,c.chinFlange]],
+    [DORSAL_POST,[c.sperry.dome,c.sperry.domeFrame]],
+    [BALL_POST,[c.sperry.ball,c.sperry.ballGlass,c.sperry.ballWindow,c.sperry.ballBearing,
+      c.sperry.ballHanger,c.sperry.ballAccess,c.ballCollar,c.shell,c.liner,...c.details]],
+    [0,[c.cheyenneGlazing,c.tailFrame,c.shell,c.liner]]
+  ]);
+  const clearanceGunState=Object.fromEntries(GUN_POSTS.map(side=>[side,{
+    yaw:0,pitch:POST_REST_PITCH[side]??0,recoil:0,cases:[]
+  }]));
+  for (const [side,meshes] of turretShells) {
+    const colliders=new Map(meshes.map((mesh,i)=>[mesh,new TriangleCollider([{name:String(i),positions:mesh.positions}])]));
+    const [[left,right],[low,high]]=POST_LIMITS[side];
+    for (const yaw of [left,0,right]) for (const pitch of [low,(low+high)/2,high]) {
+      const recoil=.035;
+      Object.assign(clearanceGunState[side],{yaw,pitch,recoil});
+      r.begin([0,0,0],[0,0,1],UP,false,0,false);
+      c.draw(identity(),clearanceGunState,0);
+      const parts=[...r.opaque,...r.alpha].filter(({mesh})=>colliders.has(mesh));
+      check(parts.length===meshes.length,'all gun port surfaces are drawn '+side);
+      for (const station of c.gunsAt(side)) {
+        const gun=c.gun(station,yaw,pitch,recoil);
+        for (const [x,y] of [[0,0],[.026,0],[-.026,0],[0,.026],[0,-.026]]) {
+          const start=transform(gun.bore,[x,.015+y,-.09]);
+          const end=transform(gun.bore,[x,.015+y,-.95]);
+          for (const {mesh,matrix} of parts) {
+            check(!colliders.get(mesh).hit(inversePoint(matrix,start),inversePoint(matrix,end)),
+              'barrel clearance '+[side,yaw,pitch]);
+          }
+        }
+      }
+    }
+  }
+  // A stationary triangle can intrude even when its vertices and both bores clear the ball.
+  const clearanceFromBall=(mesh,matrix)=>{
+    const center=SPERRY_PIVOT[BALL_POST];
+    let nearest=Infinity;
+    for (let i=0;i<mesh.positions.length;i+=9) {
+      const [a,b,d]=[0,3,6].map(j=>transform(matrix,mesh.positions.subarray(i+j,i+j+3)));
+      const e=V.sub(b,a), f=V.sub(d,a), p=V.sub(center,a);
+      const ee=V.dot(e,e), ef=V.dot(e,f), ff=V.dot(f,f), ep=V.dot(e,p), fp=V.dot(f,p);
+      const determinant=ee*ff-ef*ef;
+      const u=(ff*ep-ef*fp)/determinant, v=(ee*fp-ef*ep)/determinant;
+      if (u>=0 && v>=0 && u+v<=1) {
+        nearest=Math.min(nearest,V.length(V.sub(p,V.add(V.scale(e,u),V.scale(f,v)))));
+      } else {
+        for (const [start,end] of [[a,b],[b,d],[d,a]]) {
+          const edge=V.sub(end,start), offset=V.sub(center,start);
+          const t=clamp(V.dot(edge,offset)/(V.dot(edge,edge)||1),0,1);
+          nearest=Math.min(nearest,V.length(V.sub(offset,V.scale(edge,t))));
+        }
+      }
+    }
+    return nearest;
+  };
+  const obsoleteMount=c.interior.items.filter(({name})=>name==='BallTurret_access_ring');
+  const ammoBox=c.interior.items.filter(({name})=>name==='Waist_starboard_ammo_box').map(({mesh})=>mesh);
+  r.begin([0,0,0],[0,0,1],UP,false,0,false);
+  c.draw(identity(),clearanceGunState,0);
+  const ballStructure=[c.shell,c.liner,c.ballCollar,c.sperry.ballBearing,c.sperry.ballHanger,
+    c.sperry.ballAccess,...c.details,...ammoBox];
+  check(r.opaque.every(({mesh})=>!obsoleteMount.some(item=>item.mesh===mesh)),'old ball mount hidden');
+  const drawnStructure=r.opaque.filter(({mesh})=>ballStructure.includes(mesh));
+  check(drawnStructure.length===ballStructure.length && drawnStructure.every(({mesh,matrix})=>
+    clearanceFromBall(mesh,matrix)>=BALL_RADIUS-.0001),'stationary structure clears the ball with only trunnion contact');
+  check(clearanceFromBall(c.outerFuselage,B17_ROOT)>=BALL_RADIUS+.06,'outside fuselage has the matching ball opening');
+  const skin=new TriangleCollider([{name:'skin',positions:c.shell.positions,matrix:B17_ROOT}]);
+  // Test against the actual skin at each vertex's longitudinal station.
+  for (const detail of c.details.slice(0,5)) {
+    for (let i=0;i<detail.positions.length;i+=3) {
+      const point=detail.positions.subarray(i,i+3);
+      const hit=skin.hit([0,0,point[2]],point);
+      check(!hit || hit.t>=.9999,'waist framing and fittings stay inside the fuselage');
+    }
+  }
   const shine=(normal,glare)=>{
     const center=[0,0,8], x=V.unit(V.cross(UP,normal)), y=V.cross(normal,x);
     const at=(a,b)=>V.add(center,V.add(V.scale(x,a),V.scale(y,b)));
@@ -100,6 +175,9 @@ CORE = r"""() => {
     check(wallAt((min+max)/2,low-.002) && wallAt((min+max)/2,high+.002),'sill/lintel');
     check(close(min,s.side>0?.05:-1.15) && close(max,s.side>0?1.25:.05),'game Z coordinates');
     check(c.blocked(c.gun(s,0,radians(-19.9)))?.name==='frame','physical sill');
+    for (const yaw of [-GUN_LIMIT,0,GUN_LIMIT]) {
+      check(!c.blocked(c.gun(s,yaw,WAIST_SILL_LIMIT)),'waist gun stops above sill');
+    }
     check(!c.blocked(c.gun(s,0,0)),'neutral bore');
     let beltPaths=0;
     const dirs=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
@@ -124,6 +202,8 @@ CORE = r"""() => {
     const lock=new Mission(c,sounds,777);
     lock.side=side;
     const gun=setAim(lock,0,-19.9);
+    lock.advanceGun(STEP,false);
+    check(close(gun.pitch,WAIST_SILL_LIMIT),'waist mount cannot rotate into the sill');
     const ammo=lock.ammo;
     const alerts=sounds.alert;
     lock.trigger(true);
@@ -470,11 +550,12 @@ CORE = r"""() => {
   check(formationError<38 && minSpacing>63,'evasive formation spacing');
 
   const demo=new Mission(c,sounds,777), modes=new Set(), targets=new Set();
-  let enemyTracers=0, escortTracers=0, chinRounds=0;
+  let enemyTracers=0, escortTracers=0, chinRounds=0, ballRounds=0;
   for(let i=0;i<120*540 && demo.integrity;i++) {
     const shots=demo.telemetry.shots;
     demo.tick(STEP,false,true);
     if (demo.side===CHIN_POST) chinRounds+=demo.telemetry.shots-shots;
+    if (demo.side===BALL_POST) ballRounds+=demo.telemetry.shots-shots;
     demo.escorts.forEach(a=>modes.add(a.mode));
     demo.groups.forEach(a=>targets.add(a.target.id));
     enemyTracers=demo.telemetry.enemyTracers;
@@ -482,6 +563,7 @@ CORE = r"""() => {
   }
   check(demo.kills>0 && demo.escortKills>0 && demo.telemetry.playerHits>0 && demo.telemetry.missed>0,'demo hits and misses');
   check(chinRounds>0,'demo fires the Bendix during normal play');
+  check(ballRounds>0,'demo fires the ventral Sperry during normal play');
   check(demo.wave>=4 && modes.size===3,'progressive groups and escort state changes');
   check(targets.size===3 && demo.telemetry.wingHits>0,'all bombers attacked');
   check(enemyTracers>0 && escortTracers>0,'fighters actually fire both tracer types');
@@ -637,7 +719,7 @@ CORE = r"""() => {
     caseAnimation:{beltMidpoint:midway,bounced},
     formation:{peakBank,steepest,formationError,minSpacing},
     demo:{wave:demo.wave,kills:demo.kills,escortKills:demo.escortKills,score:demo.score,
-      time:Math.round(demo.time),targets:[...targets],...demo.telemetry}};
+      time:Math.round(demo.time),targets:[...targets],ballRounds,...demo.telemetry}};
 }"""
 
 CONTROLS = r"""() => {

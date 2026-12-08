@@ -10,6 +10,9 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parent
 WAIST_ORIGIN = 3.8  # Native model Z at the waist datum, in meters
+BALL_NATIVE_Z = 2.10
+BALL_OPENING_RADIUS = .66
+BALL_OPENING_SIDES = 48
 WINDOWS = [(1, .05, 1.25), (-1, -1.15, .05)]
 BOTTOM, TOP = -.20, .66
 LINER = .977
@@ -64,27 +67,99 @@ def fuselage(obj):
     return [[points[i] + normals[points[i]] for i in f] for f in faces]
 
 
-def split(poly, axis, boundary, sign):
+def split_plane(poly, distance):
     inside, outside = [], []
     for a, b in zip(poly, poly[1:] + poly[:1]):
-        ai, bi = (sign*(p[axis]-boundary) >= -1e-9 for p in (a, b))
+        da, db = distance(a), distance(b)
+        ai, bi = da >= 0, db >= 0
         (inside if ai else outside).append(a)
         if ai != bi:
-            p = mix(a, b, (boundary-a[axis])/(b[axis]-a[axis]))
+            p = mix(a, b, da/(da-db))
             inside.append(p)
             outside.append(p)
     return inside, outside
 
 
-def cut(tris, planes):
+def split(poly, axis, boundary, sign):
+    return split_plane(poly, lambda p: sign*(p[axis]-boundary))
+
+
+def remove_volume(tris, distances):
     result = []
     for poly in tris:
-        for axis, value, sign in planes:
-            poly, outside = split(poly, axis, value, sign)
+        if any(all(distance(p) < 0 for p in poly) for distance in distances):
+            result.append(poly)
+            continue
+        for distance in distances:
+            poly, outside = split_plane(poly, distance)
             result.extend([outside[0], outside[j], outside[j+1]] for j in range(1, len(outside)-1))
             if len(poly) < 3:
                 break
     return result
+
+
+def axis_planes(planes):
+    return [lambda p, axis=axis, value=value, sign=sign: sign*(p[axis]-value)
+            for axis, value, sign in planes]
+
+
+def cut(tris, planes):
+    return remove_volume(tris, axis_planes(planes))
+
+
+def keep_volume(tris, distances):
+    result = []
+    for poly in tris:
+        for distance in distances:
+            poly, _ = split_plane(poly, distance)
+            if len(poly) < 3:
+                break
+        result.extend([poly[0], poly[j], poly[j+1]] for j in range(1, len(poly)-1))
+    return result
+
+
+def cut_ball_opening(tris):
+    # Cut only the underside. The same planes are used for the skin and lining.
+    planes = [lambda p: -.45-p[1]]
+    for i in range(BALL_OPENING_SIDES):
+        angle = (i+.5) * math.tau / BALL_OPENING_SIDES
+        x, z = math.cos(angle), math.sin(angle)
+        apothem = BALL_OPENING_RADIUS * math.cos(math.pi / BALL_OPENING_SIDES)
+        planes.append(lambda p, x=x, z=z: apothem - x*p[0] - z*(p[2]-BALL_NATIVE_Z))
+    return remove_volume(tris, planes)
+
+
+def ball_collar(skin):
+    def underside(x, z):
+        heights = []
+        for a, b, c in skin:
+            e, f = sub(b, a), sub(c, a)
+            det = e[0]*f[2] - e[2]*f[0]
+            if abs(det) < 1e-10:
+                continue
+            dx, dz = x-a[0], z-a[2]
+            u = (dx*f[2] - dz*f[0]) / det
+            v = (e[0]*dz - e[2]*dx) / det
+            if u >= -1e-8 and v >= -1e-8 and u+v <= 1+1e-8:
+                heights.append(a[1] + u*e[1] + v*f[1])
+        return min(heights)
+
+    outer, inner = [], []
+    for i in range(BALL_OPENING_SIDES):
+        angle = i*math.tau / BALL_OPENING_SIDES
+        x, z = math.cos(angle), math.sin(angle)
+        r = BALL_OPENING_RADIUS+.012
+        ox, oz = x*r, BALL_NATIVE_Z+z*r
+        outer.append((ox, underside(ox, oz)-.003, oz))
+        inner.append((.601*x, -.78, BALL_NATIVE_Z+.601*z))
+
+    triangles = []
+    for i in range(BALL_OPENING_SIDES):
+        j = (i+1) % BALL_OPENING_SIDES
+        for a, b, c in [(outer[i],outer[j],inner[j]), (outer[i],inner[j],inner[i])]:
+            n = unit(cross(sub(b, a), sub(c, a)))
+            triangles.append((a+n,b+n,c+n))
+    return triangles
 
 
 def mesh(tris):
@@ -93,10 +168,10 @@ def mesh(tris):
     return base64.b64encode(struct.pack(f'<{len(flat)}f', *flat)).decode()
 
 
-def tail_fin(glb):
+def glb_triangles(glb, name):
     size = struct.unpack_from('<I', glb, 12)[0]
     doc = json.loads(glb[20:20+size])
-    node = next(node for node in doc['nodes'] if node['name'] == 'Exterior_fin')
+    node = next(node for node in doc['nodes'] if node['name'] == name)
     attributes = doc['meshes'][node['mesh']]['primitives'][0]['attributes']
 
     def vectors(index):
@@ -107,19 +182,78 @@ def tail_fin(glb):
         return list(struct.iter_unpack('<3f', glb[start:end]))
 
     vertices = [p+n for p, n in zip(vectors(attributes['POSITION']), vectors(attributes['NORMAL']))]
-    triangles = [vertices[i:i+3] for i in range(0, len(vertices), 3)]
-    return mesh(cut(triangles, [(2, 9.83, 1), (1, .91, -1)]))
+    return [vertices[i:i+3] for i in range(0, len(vertices), 3)]
+
+
+def waist_framing(lining):
+    """Fit the interior frames and stringers to the actual cabin cross-sections."""
+    def section(z):
+        native_z = WAIST_ORIGIN-z
+        edges = []
+        for tri in lining:
+            points = []
+            for a, b in zip(tri, tri[1:] + tri[:1]):
+                if a[2] == native_z:
+                    points.append(a[:2])
+                if min(a[2], b[2]) < native_z < max(a[2], b[2]):
+                    points.append(mix(a[:2], b[:2], (native_z-a[2])/(b[2]-a[2])))
+            if len(points) >= 2:
+                edges.append((points[0], points[1]))
+        return edges
+
+    def fit(z, angle, inset, edges):
+        x, y = math.cos(angle), math.sin(angle)
+        distances = []
+        for a, b in edges:
+            dx, dy = sub(b, a)
+            den = x*dy-y*dx
+            if abs(den) < 1e-9:
+                continue
+            s = (a[0]*y-a[1]*x)/den
+            if -1e-8 <= s <= 1+1e-8:
+                distances.append((a[0]*dy-a[1]*dx)/den)
+        radius = max(distances)-inset
+        return [round(x*radius, 6), round(y*radius, 6), round(z, 6)]
+
+    def rings(stations, inset):
+        result = []
+        for z in stations:
+            edges = section(z)
+            result.append([fit(z, i*math.tau/64, inset, edges) for i in range(64)])
+        return result
+
+    stringers = [[] for _ in range(8)]
+    for i in range(93):
+        z = -2.37+i*.05
+        edges = section(z)
+        for path, angle in zip(stringers, [-2.55,-1.96,-1.18,-.59,.63,1.17,1.96,2.51]):
+            path.append(fit(z, angle, .020, edges))
+
+    floor = []
+    for i in range(97):
+        z = -2.48 + i*(2.29+2.48)/96
+        y = -.498
+        bounds = [mix(a, b, (y-a[1])/(b[1]-a[1]))[0] for a, b in section(z)
+                  if min(a[1], b[1]) <= y < max(a[1], b[1])]
+        floor.append([round(z, 6), round(min(bounds)+.015, 6), round(max(bounds)-.015, 6)])
+
+    return dict(
+        ribs=rings([-2.36,-1.71,-1.17,-.55,.03,.61,1.27,1.84,2.18], .036),
+        bulkheads=rings([-2.42,2.23], .008),
+        stringers=stringers,
+        floor=floor,
+    )
 
 
 def geometry(obj, exterior):
     raw = fuselage(obj)
     opaque = [split(tri, 2, -10.1, 1)[0] for tri in raw]
     opaque = [[p[0], p[i], p[i+1]] for p in opaque for i in range(1, len(p)-1)]
-    # Preserve the cheek, cockpit, radio and ball turret recesses from v7.
+    # Preserve the cheek, cockpit and radio recesses from v7.
     recesses = [
         (1, -.165, .405, -8.975, -8.325), (-1, -.165, .405, -9.475, -8.825),
         *((s, y0, y1, z0, z1) for s in (-1, 1) for y0, y1, z0, z1 in
-          [(.53, 3.53, -8.75, -6.4), (.85, 2.35, .45, 1.15), (-2, -.7, 1.55, 2.65)]),
+          [(.53, 3.53, -8.75, -6.4), (.85, 2.35, .45, 1.15)]),
     ]
     apertures = [(s, BOTTOM, TOP, WAIST_ORIGIN-z1, WAIST_ORIGIN-z0) for s, z0, z1 in WINDOWS]
 
@@ -129,9 +263,11 @@ def geometry(obj, exterior):
         return surface
 
     tail_opening = [(2, 9.84, 1), (0, -.365, 1), (0, .365, -1), (1, .43, 1), (1, .885, -1)]
-    shell = cut(remove_openings(opaque, recesses + apertures), tail_opening)
+    # The Cheyenne gun mount needs a clear sweep at the end of the fairing.
+    tail_gun_opening = [(2, 10.75, 1), (1, .65, -1)]
+    shell = cut_ball_opening(cut(cut(remove_openings(opaque, recesses + apertures), tail_opening), tail_gun_opening))
     liner_raw = [[(p[0]*LINER, p[1]*LINER, *p[2:]) for p in t] for t in opaque]
-    liner = cut(remove_openings(liner_raw, recesses + apertures), tail_opening)
+    liner = cut_ball_opening(cut(cut(remove_openings(liner_raw, recesses + apertures), tail_opening), tail_gun_opening))
 
     def wall(side, y, z, lining=False):
         best = 0
@@ -174,7 +310,15 @@ def geometry(obj, exterior):
         y = -.024
         stations.append(dict(side=side, base=[wall(side, y, z)-side*.545, y, z],
                              opening=[game_z0, game_z1, y0, y1]))
-    return dict(shell=mesh(shell), liner=mesh(liner), frames=mesh(trim), tailFin=tail_fin(exterior),
+    # The exterior GLB already has a rectangular gap around its old ball model.
+    # Replace that belly section from the continuous skin before fitting the collar.
+    belly = axis_planes([(1, -.45, -1), (2, BALL_NATIVE_Z-.80, 1), (2, BALL_NATIVE_Z+.80, -1)])
+    outer = remove_volume(glb_triangles(exterior, 'Exterior_fuselage'), belly) + keep_volume(raw, belly)
+    outer = cut_ball_opening(outer)
+    fin = cut(glb_triangles(exterior, 'Exterior_fin'), [(2, 9.83, 1), (1, .91, -1)])
+    ball = dict(center=[0, -1.05, WAIST_ORIGIN-BALL_NATIVE_Z], radius=BALL_OPENING_RADIUS, sides=BALL_OPENING_SIDES)
+    return dict(shell=mesh(shell), liner=mesh(liner), frames=mesh(trim), tailFin=mesh(fin),
+                outerFuselage=mesh(outer), ballCollar=mesh(ball_collar(raw)), ballMount=ball, waistFraming=waist_framing(liner_raw),
                 stations=stations, waistOrigin=WAIST_ORIGIN)
 
 

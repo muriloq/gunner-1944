@@ -11,7 +11,7 @@ Abra [index.html](index.html) diretamente no navegador para jogar offline. O arq
 | Demo IA | M, botão do hangar ou 20 s de inatividade com o hangar visível |
 | Voltar ao hangar | H ou botão de fim de missão |
 
-Na cintura, o artilheiro pode olhar ao longo da fuselagem entre o batente de 20° e o comando de troca de 58°. O campo livre do cano é verificado antes de cada disparo. Um projétil que sai da janela pode atingir o avião. Os recortes do jogo ficam em **Z de +0,05 a +1,25 m em boreste** e **−1,15 a +0,05 m em bombordo**. O par de GLBs mantém a origem comum do pacote. O datum longitudinal da cabine é **Z jogo = 3,80 m − Z GLB**, com +Z em direção ao nariz.
+Na cintura, o artilheiro pode olhar ao longo da fuselagem entre o batente lateral de 20° e o comando de troca de 58°. O batente inferior do modelo limita a depressão a 13° para manter o cano acima do peitoril. O campo livre do cano é verificado antes de cada disparo. Um projétil que sai da janela pode atingir o avião. Os recortes do jogo ficam em **Z de +0,05 a +1,25 m em boreste** e **−1,15 a +0,05 m em bombordo**. O par de GLBs mantém a origem comum do pacote. O datum longitudinal da cabine é **Z jogo = 3,80 m − Z GLB**, com +Z em direção ao nariz.
 
 **VOZ** habilita a fala em inglês. Todas as falas usam gravações neurais embutidas e passam por um filtro de rádio de 350 a 3.200 Hz com compressão e saturação. Os contatos informam o modelo, a direção e a altitude, com quantidade nos chamados inimigos. A direção alterna entre posição de relógio, graus relativos ao nariz e termos como boreste e bombordo. O intercomunicador mostra inglês e português e mantém estática e estalos quando a fala está desligada ou indisponível. Dependendo da política de reprodução do navegador, o áudio da demo automática começa após uma interação.
 
@@ -48,6 +48,8 @@ Cada projétil parte da boca do cano com a velocidade da aeronave somada à velo
 
 ### Referências visuais dos postos
 
+A [galeria de referências visuais](docs/turret-references.html) reúne 13 imagens ampliáveis das Brownings de cintura e das torres Bendix, Cheyenne e Sperry dorsal e ventral. O arquivo abre offline e inclui créditos e links para as fontes.
+
 | Posto | Vídeos e documentação |
 |---|---|
 | **Cintura** | Filme de instrução da USAAF. O aro metálico aparece aos **5:16**, e a demonstração de deflexão começa aos **11:34**. [*Position Firing*, National Archives](https://www.youtube.com/watch?v=mXbCbpPQPVc&t=316s) · [Trecho de deflexão](https://www.youtube.com/watch?v=mXbCbpPQPVc&t=694s) |
@@ -59,6 +61,8 @@ Cada projétil parte da boca do cano com a velocidade da aeronave somada à velo
 ### Plantas, fotografias e modelos em escala
 
 Para detalhar o interior do pacote v7, use os desenhos de fábrica para dimensões e posições, as fotografias de época para os acessórios e as vistas explodidas de kits para entender a relação entre as peças.
+
+As vistas em corte mostram a estrutura interna ao omitir partes do revestimento na ilustração. No jogo, as cavernas e longarinas seguem o contorno interno da fuselagem e ficam sob o revestimento, com aberturas apenas onde o avião as tem.
 
 | Conjunto | Referências para modelagem |
 |---|---|
@@ -81,7 +85,9 @@ O HUD usa mostradores de época para velocidade indicada aproximada em mph, giro
 
 O piloto do B‑17 mantém a rota quando o ataque ainda está longe. Ao detectar um passe lateral iminente, ordena um pequeno desvio em formação. Em ameaças frontais, pode ordenar uma mudança de rumo de até 20° com descida rasa. Os dois alas corrigem velocidade e posição nas curvas e a formação retoma o rumo após a passagem. O Manual 50‑1 recomenda uma pequena mudança de rumo coletiva contra ataques frontais. A descida leve adapta relatos anteriores de virada descendente contra ataques do quadrante dianteiro. Os limites de 18° de inclinação e 4,3 m/s de descida para o líder são escolhas de jogo. As passagens ocorrem fora da corrida de bombardeio. [Manual 50‑1, §82g](https://upload.wikimedia.org/wikipedia/commons/1/15/NDL4009265_Manual_50-1%2C_lead_crew%2C_revised%2C_3_February_1945._Report_No._1-a%286%29%2C_USSBS_Index_Section_6.pdf#page=19) · [Entrevista de Haywood Hansell, 1943](https://www.8af.org/brigadier-general-hansell-august-1943.cfm) · [História oficial da USAAF, vol. II, cap. 8](https://ibiblio.net/hyperwar/AAF/II/AAF-II-8.html)
 
-Os grupos alemães escolhem entre os três bombardeiros conforme a geometria da aproximação, exposição, danos e os ataques já em curso. Avaliam um novo alvo ao reagrupar e depois da perda de um bombardeiro. A escolta leva em conta a urgência da ameaça e sua própria posição para dividir a cobertura. Esta formação mista de três aeronaves é uma adaptação para a missão. [Relatório de 1943 sobre ataques alemães a Fortalezas Voadoras](https://wartimearchive.com/document/german-fighter-tactics-against-flying-fortresses-1943)
+Os grupos alemães alternam passagens de flanco, frontais, de cauda e em mergulho. Há também aproximações frontais baixas e por baixo da cauda. As primeiras fazem uma saída descendente. Nas segundas, a aproximação é baixa e a subida ocorre perto da passagem. No ataque em mergulho, o caça cruza por baixo da formação antes de se afastar. As rotas, distâncias e a sequência das ondas foram adaptadas para o jogo e para a formação de três bombardeiros. [Relatório da 3ª Divisão de Bombardeio, 11 de novembro de 1943](https://wartimearchive.com/document/german-fighter-tactics-against-flying-fortresses-1943) · [Transcrição das manobras](https://www.combatsim.com/printer.php?action=review&id=561&page=1)
+
+Os atacantes escolhem entre os três bombardeiros conforme a geometria da aproximação, exposição, danos e os ataques já em curso. Avaliam um novo alvo ao reagrupar e depois da perda de um bombardeiro. A escolta leva em conta a urgência da ameaça e sua própria posição para dividir a cobertura. [Manual do Departamento de Guerra dos EUA sobre forças alemãs, seção de caça](https://www.ibiblio.org/hyperwar/Germany/HB/HB-10.html)
 
 O filme mostra um aro metálico sobre a Browning que gira com ela entre 5:16 e 5:21. Os círculos claros de 11:34–11:38 ilustram as distâncias de deflexão. Nos postos de cintura, a câmera e os RADS seguem a linha entre o aro traseiro e a massa de mira dianteira. Na Cheyenne, seguem o eixo do vidro da mira reflexiva. Os canos ficam abaixo dessa linha e continuam sendo a origem dos disparos. A escala usa cerca de 35 milirradianos por raio, seguindo a referência contemporânea da Marinha dos EUA. [*Position Firing*, National Archives, 5:16](https://www.youtube.com/watch?v=mXbCbpPQPVc&t=316s) · [Demonstração de deflexão, 11:34](https://www.youtube.com/watch?v=mXbCbpPQPVc&t=694s) · [Manual de artilharia aérea da Marinha dos EUA](https://www.ibiblio.org/hyperwar/USN/ref/AirGunnery/SIGHTS2.html)
 

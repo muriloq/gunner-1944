@@ -17,6 +17,20 @@ const TRACER_AFTERGLOW = .14;
 const DRAG_AT_SEA_LEVEL = .00105;
 const DEFENSIVE_RANGE = 550;
 
+// Approach and escape cues for the game's small bomber element.
+const FIGHTER_PASSES = {
+  flank: {entry:[650,12,-65], speed:147, lead:3.4, breakRange:155, peel:[360,-85]},
+  'head-on': {entry:[320,42,740], speed:166, lead:1.8, breakRange:220, peel:[410,-165]},
+  dive: {entry:[575,165,320], speed:177, lead:2.6, breakRange:345, peel:[165,-235]},
+  'low-front': {entry:[420,-122,720], speed:166, lead:1.8, breakRange:185, peel:[400,-155]},
+  stern: {entry:[160,24,-365], speed:164, lead:3.6, breakRange:165, peel:[425,-75]},
+  'low-stern': {entry:[185,-180,-575], speed:132, lead:3.6, breakRange:255, peel:[425,-115]}
+};
+const FIGHTER_WAVES = [
+  ['flank','head-on'], ['low-front','dive'], ['stern','head-on'], ['flank','low-stern'],
+  ['head-on','dive'], ['low-stern','stern']
+];
+
 function altitudeValue(points,height) {
   for (let i=1;i<points.length;i++) {
     const [a,x] = points[i-1], [b,y] = points[i];
@@ -251,22 +265,20 @@ class Mission {
   spawnWave(forcedSize) {
     this.wave++;
     const size = forcedSize ?? 2+(this.wave-1)%3;
-    for (const side of [1,-1]) {
-      const index=(this.wave-1+(side<0 ? 1:0))%3;
-      const tactic=['flank','head-on','dive'][index];
+    const tactics=FIGHTER_WAVES[(this.wave-1)%FIGHTER_WAVES.length];
+    for (const [index,tactic] of tactics.entries()) {
+      const side=index===0?1:-1;
       const key=(this.wave+(side<0 ? 1:0))%2 ? 'FW190' : 'BF109';
-      const ahead=tactic==='head-on' ? 740 : tactic==='dive' ? 150 : -65;
-      const lateral=tactic==='head-on' ? 320 : 650;
-      const high=tactic==='dive' ? 135 : tactic==='flank' ? 12 : 22;
+      const {entry:[lateral,high,ahead],speed,lead}=FIGHTER_PASSES[tactic];
       const patrol=formationOffset(this.player.yaw,[side*lateral,high,ahead]);
       const waiting=V.add(this.player.pos,patrol);
       const target=this.pickBomber(waiting,tactic,side,null);
-      const intercept=V.sub(V.add(target.pos,V.scale(target.vel,tactic==='head-on'?1.8:3.4)),waiting);
+      const intercept=V.sub(V.add(target.pos,V.scale(target.vel,lead)),waiting);
       const heading=Math.atan2(intercept[0],intercept[2]);
       const g={side,tactic,target,members:[],stage:'attack',stageAge:0,born:this.time,passes:0};
       for (let i=0;i<size;i++) {
-        const spaced=V.add(waiting,[side*i*24,i*5,-i*37]);
-        const a=aircraft(++this.sequence,key,spaced,heading,136+i);
+        const stagger=formationOffset(heading,[-side*i*24,i*5,-i*37]);
+        const a=aircraft(++this.sequence,key,V.add(waiting,stagger),heading,speed-12+i);
         a.slot=i; a.hp=2; a.spawnWave=this.wave; g.members.push(a);
       }
       this.groups.push(g);
@@ -281,7 +293,7 @@ class Mission {
       const recent=Math.max(0,15-(this.time-(a.lastTargeted ?? -30)));
       const position=V.sub(a.pos,from);
       const range=V.length(position);
-      const headOn=tactic==='head-on' && a===this.player ? -72 : 0;
+      const headOn=(tactic==='head-on' || tactic==='low-front') && a===this.player ? -72 : 0;
       const exposed=a===this.player ? 0 : -48;
       const damaged=a===this.player ? 100-this.integrity : 100-a.hp;
       const sameFlank=a.slot?.[0]*side>0 ? -24 : 0;
@@ -420,47 +432,51 @@ class Mission {
       const living=g.members.filter(a=>a.hp>0);
       const lead=living[0];
       if (!lead) continue;
+      const profile=FIGHTER_PASSES[g.tactic];
       if (g.target.hp<=0) g.target=this.pickBomber(lead.pos,g.tactic,g.side,g);
-      const {distance,closure}=fighterApproach(lead,g.target);
-      if (g.stage==='attack' && (living.every(a=>a.breakaway) ||
-          (g.stageAge>5 && distance<260 && closure<0) || g.stageAge>16)) {
-        g.stage='regroup'; g.stageAge=0; g.passes++;
-        g.rally=V.add(g.target.pos,formationOffset(g.target.yaw,[g.side*920,g.tactic==='dive'?138:40,75]));
-      } else if (g.stage==='regroup' && (g.stageAge>12 || V.length(V.sub(g.rally,lead.pos))<215)) {
+      if (g.stage==='attack' && living.every(a=>a.breakaway)) {
+        g.stage='egress'; g.stageAge=0; g.passes++;
+      } else if (g.stage==='egress' && g.stageAge>=3.5) {
+        g.stage='regroup'; g.stageAge=0;
+        g.target=this.pickBomber(lead.pos,g.tactic,g.side,g);
+      } else if (g.stage==='regroup' && (g.stageAge>15 || V.length(V.sub(this.fighterRally(g,lead),lead.pos))<205)) {
         g.stage=g.passes>=2?'leave':'attack'; g.stageAge=0;
-        if (g.stage==='attack') g.target=this.pickBomber(lead.pos,g.tactic,g.side,g);
         for (const a of living) a.breakaway=null;
       }
       for (const a of living) {
         let aim, speed;
         const target=g.target;
-        if (g.stage==='attack') {
+        if (g.stage==='attack' || g.stage==='egress') {
           const pass=fighterApproach(a,target);
-          if (!a.breakaway && (pass.distance<105 || (g.stageAge>4 && pass.distance<245 && pass.closure<0))) {
-            const forward=V.scale(direction(a.yaw,0),650);
-            a.breakaway=V.add(V.add(a.pos,forward),[g.side*160,42,0]);
+          if (!a.breakaway && (pass.distance<profile.breakRange || g.stageAge>17 ||
+              (g.stageAge>4 && pass.distance<profile.breakRange+150 && pass.closure<0))) {
+            const [out,drop]=profile.peel;
+            const [x,,z]=formationOffset(a.yaw,[g.side*out,0,580]);
+            a.breakaway={x,z,height:a.pos[1]+drop};
             a.burst=0;
           }
           if (a.breakaway) {
-            aim=a.breakaway;
-            speed=161;
+            const {x,z,height}=a.breakaway;
+            aim=[a.pos[0]+x,height,a.pos[2]+z];
+            speed=Math.max(161,profile.speed);
           } else {
             const trim=a.slot-(g.members.length-1)/2;
             const separation=clamp((pass.distance-410)/290,0,1);
+            const height=g.tactic==='low-stern' ? -180*clamp((pass.distance-605)/100,0,1) : 0;
             const offset=formationOffset(target.yaw,[g.side*trim*34*separation,
-              (g.tactic==='dive'?clamp((pass.distance-260)*.18,0,125):0)+trim*5*separation,-trim*22*separation]);
+              height+trim*5*separation,-trim*22*separation]);
             const leadSeconds=clamp(pass.distance/(pass.closure>60?pass.closure:220),.24,2.8);
             const atGunRange=leadVector(pass.delta,V.sub(target.vel,a.vel),FIGHTER_SHOT_SPEED);
             const intercept=V.add(target.pos,V.scale(target.vel,leadSeconds));
             aim=V.add(V.mix(V.add(a.pos,atGunRange),intercept,separation),offset);
-            speed=g.tactic==='dive'?177:g.tactic==='head-on'?166:147;
+            speed=profile.speed;
             if (!this.pilotShot(a,target,'enemy') && a.cooldown===0) {
               this.escorts.some(e=>e.hp>0 && this.pilotShot(a,e,'enemy'));
             }
           }
         } else if (g.stage==='regroup') {
-          aim=V.add(g.rally,formationOffset(target.yaw,[g.side*a.slot*26,a.slot*6,-a.slot*36]));
-          speed=142;
+          aim=this.fighterRally(g,a);
+          speed=Math.max(155,profile.speed);
         } else {
           aim=V.add(a.pos,formationOffset(target.yaw,[g.side*1800,72,-420]));
           speed=158;
@@ -495,6 +511,12 @@ class Mission {
     this.groups=this.groups.filter(g=>g.members.some(a=>a.hp>0) && this.time-g.born<65 &&
       !(g.stage==='leave' && g.stageAge>9));
     if (this.time>=this.nextWave || (!this.groups.length && this.time>this.nextWave-16)) this.spawnWave();
+  }
+
+  fighterRally(g,a) {
+    const [lateral,height,ahead]=FIGHTER_PASSES[g.tactic].entry;
+    const offset=formationOffset(g.target.yaw,[g.side*(lateral+a.slot*26),height+a.slot*6,ahead-a.slot*36]);
+    return V.add(V.add(g.target.pos,V.scale(g.target.vel,2)),offset);
   }
 
   observeTrigger(wantsFire) {
@@ -582,7 +604,8 @@ class Mission {
     const active=this.guns[this.side];
     if (active.jam) return active.jam==='release'?JAM_RELEASE_LOCK:JAM_TRANSFER_LOCK;
     if (active.overheated) return OVERHEAT_LOCK;
-    if (guns.every(gun=>this.cabin.blocked(gun))) return 'TRAVA · MOLDURA / FUSELAGEM';
+    if ((isWaistPost(this.side) && this.command[1]<WAIST_SILL_LIMIT) ||
+        guns.every(gun=>this.cabin.blocked(gun))) return 'TRAVA · MOLDURA / FUSELAGEM';
     if (!isSperryPost(this.side) && (postAimRatio(this.side,this.command)>=1 ||
         postAimRatio(this.side,[active.yaw,active.pitch])>=.9997)) return 'TRAVA · BATENTE';
     return '';
