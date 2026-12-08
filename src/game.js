@@ -5,7 +5,7 @@ const SIDE_NAME = {'1':'BORESTE 090°','-1':'BOMBORDO 270°',0:'CAUDA CHEYENNE 1
 const HEAT_LABEL = {'1':'CALOR BOR.','-1':'CALOR BOM.',0:'CALOR CAUDA',
   [CHIN_POST]:'CALOR NARIZ',[DORSAL_POST]:'CALOR SUP.',[BALL_POST]:'CALOR INF.'};
 const smooth = t => t*t*(3-2*t);
-const keepExternalPart = name => name!=='Exterior_chin_fairing' && !name.startsWith('ExteriorGun_Chin_') &&
+const keepExternalPart = name => name!=='Exterior_chin_fairing' && name!=='Exterior_tail_glass' && !name.startsWith('ExteriorGun_Chin_') &&
   !exteriorSperryPart(name);
 
 class Game {

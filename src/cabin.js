@@ -51,27 +51,80 @@ function postAimRatio(side,angles) {
   return Math.max(...angles.map((angle,i)=>angle/POST_LIMITS[side][i][angle<0?0:1]));
 }
 
+function smoothProfile(profile,t) {
+  const index=clamp(t,0,1)*(profile.length-1), i=Math.min(Math.floor(index),profile.length-2);
+  const f=index-i, f2=f*f, f3=f2*f, first=profile[i], second=profile[i+1];
+  return first.map((a,k)=>{
+    const b=second[k], previous=profile[Math.max(i-1,0)][k], next=profile[Math.min(i+2,profile.length-1)][k];
+    const tangentA=(b-previous)/2, tangentB=(next-a)/2;
+    return clamp((2*f3-3*f2+1)*a+(f3-2*f2+f)*tangentA+
+      (-2*f3+3*f2)*b+(f3-f2)*tangentB,Math.min(a,b),Math.max(a,b));
+  });
+}
+
+function revolvedSkin(g,point,rings,sectors) {
+  const rows=Array.from({length:rings+1},(_,j)=>Array.from({length:sectors},(_,i)=>{
+    const t=j/rings, angle=i*2*Math.PI/sectors, dt=.0005;
+    const sample=clamp(t,dt,1-dt);
+    const tangent=V.sub(point(sample,angle+dt),point(sample,angle-dt));
+    const slope=V.sub(point(clamp(t+dt,0,1),angle),point(clamp(t-dt,0,1),angle));
+    return {p:point(t,angle),n:V.unit(V.cross(tangent,slope))};
+  }));
+  for (let j=0;j<rings;j++) for (let i=0;i<sectors;i++) {
+    const next=(i+1)%sectors, corners=[rows[j][i],rows[j][next],rows[j+1][next],rows[j+1][i]];
+    g.smoothQuad(corners.map(v=>v.p),corners.map(v=>v.n));
+  }
+}
+
+function ellipsoidSkin(g,center,radius,rings,sectors,include=()=>true) {
+  const rows=Array.from({length:rings+1},(_,j)=>Array.from({length:sectors},(_,i)=>{
+    const theta=j*Math.PI/rings, phi=i*2*Math.PI/sectors;
+    const v=[Math.sin(theta)*Math.cos(phi),Math.sin(theta)*Math.sin(phi),Math.cos(theta)];
+    return {p:v.map((a,k)=>center[k]+a*radius[k]),n:V.unit(v.map((a,k)=>a/radius[k]))};
+  }));
+  for (let j=0;j<rings;j++) for (let i=0;i<sectors;i++) {
+    if (!include(j,i)) continue;
+    const next=(i+1)%sectors, corners=[rows[j][i],rows[j][next],rows[j+1][next],rows[j+1][i]];
+    g.smoothQuad(corners.map(v=>v.p),corners.map(v=>v.n));
+  }
+}
+
+function roundedFrame(g,path,guide,width,depth=width,closed=false) {
+  const sides=12;
+  const at=i=>path[closed?(i+path.length)%path.length:clamp(i,0,path.length-1)];
+  const rows=path.map((point,i)=>{
+    const tangent=V.unit(V.sub(at(i+1),at(i-1)));
+    const right=V.unit(V.cross(guide,tangent)), up=V.cross(tangent,right);
+    return Array.from({length:sides},(_,j)=>{
+      const angle=j*2*Math.PI/sides, x=Math.cos(angle), y=Math.sin(angle);
+      const offset=V.add(V.scale(right,x*width/2),V.scale(up,y*depth/2));
+      return {p:V.add(point,offset),n:V.unit(V.add(V.scale(right,x/width),V.scale(up,y/depth)))};
+    });
+  });
+  for (let i=0;i<path.length-(closed?0:1);i++) for (let j=0;j<sides;j++) {
+    const end=rows[(i+1)%path.length], next=(j+1)%sides;
+    const corners=[rows[i][j],rows[i][next],end[next],end[j]];
+    g.smoothQuad(corners.map(v=>v.p),corners.map(v=>v.n));
+  }
+  if (!closed) for (let i=0;i<sides;i++) {
+    const next=(i+1)%sides;
+    g.triangle(path[0],rows[0][i].p,rows[0][next].p);
+    g.triangle(path.at(-1),rows.at(-1)[next].p,rows.at(-1)[i].p);
+  }
+}
+
 function makeSperryModels(renderer) {
   const steel=[.32,.36,.31,1], glazing=[.38,.60,.65,.24], dark=[.16,.19,.17,1];
   const domeRings=[[.646,0],[.636,.13],[.561,.30],[.388,.465],[.196,.535],[0,.554]];
   const domePoint=(ring,a)=>[ring[0]*Math.sin(a),ring[1],ring[0]*Math.cos(a)];
-  const dome=shape(renderer,glazing,g=>{
-    for (let j=1;j<domeRings.length;j++) for (let i=0;i<40;i++) {
-      const a=i*Math.PI/20, b=(i+1)*Math.PI/20;
-      g.quad(domePoint(domeRings[j-1],a),domePoint(domeRings[j-1],b),
-        domePoint(domeRings[j],b),domePoint(domeRings[j],a));
-    }
-  });
+  const domeProfile=(t,a)=>domePoint(smoothProfile(domeRings,t),a);
+  const dome=shape(renderer,glazing,g=>revolvedSkin(g,domeProfile,32,96),null,null,1);
   const domeFrame=shape(renderer,steel,g=>{
     const base=[.66,0];
-    for (let i=0;i<48;i++) {
-      const a=i*Math.PI/24, b=(i+1)*Math.PI/24;
-      g.beam(domePoint(base,a),domePoint(base,b),.047,.057);
-    }
+    roundedFrame(g,Array.from({length:96},(_,i)=>domePoint(base,i*Math.PI/48)),UP,.047,.057,true);
     for (const a of [-2.51,-1.38,-.63,.63,1.38,2.51]) {
-      for (let i=1;i<4;i++) {
-        g.beam(domePoint(domeRings[i-1],a),domePoint(domeRings[i],a),.022,.025);
-      }
+      roundedFrame(g,Array.from({length:16},(_,i)=>domeProfile(i/25,a)),
+        [Math.cos(a),0,-Math.sin(a)],.022,.025);
     }
     for (const x of [-.23,.23]) {
       g.beam([x,.465,-.313],[x,.507,0],.020);
@@ -83,20 +136,16 @@ function makeSperryModels(renderer) {
     }
   });
   const sphere=(c,phi,r=BALL_RADIUS)=>[r*Math.sin(c)*Math.cos(phi),r*Math.sin(c)*Math.sin(phi),r*Math.cos(c)];
-  const ballSkin=(g,transparent)=>{
-    for (let j=0;j<22;j++) for (let i=0;i<40;i++) {
-      const t=j*Math.PI/22, u=(j+1)*Math.PI/22, a=i*Math.PI/20, b=(i+1)*Math.PI/20;
-      const glass=j<3 || (j>=4 && j<=7 && ((i>=4 && i<=14) || (i>=24 && i<=34)));
-      if (glass===transparent) g.quad(sphere(t,a),sphere(t,b),sphere(u,b),sphere(u,a));
-    }
-  };
+  const ballSkin=(g,transparent)=>ellipsoidSkin(g,[0,0,0],[BALL_RADIUS,BALL_RADIUS,BALL_RADIUS],44,80,(row,column)=>{
+    const j=Math.floor(row/2), i=Math.floor(column/2);
+    const glass=j<3 || (j>=4 && j<=7 && ((i>=4 && i<=14) || (i>=24 && i<=34)));
+    return glass===transparent;
+  });
   const ball=shape(renderer,steel,g=>ballSkin(g,false));
-  const ballGlass=shape(renderer,glazing,g=>ballSkin(g,true));
+  const ballGlass=shape(renderer,glazing,g=>ballSkin(g,true),null,null,1);
   const ballWindow=shape(renderer,dark,g=>{
-    for (let i=0;i<32;i++) {
-      const a=i*Math.PI/16, b=(i+1)*Math.PI/16;
-      g.beam(sphere(3*Math.PI/22,a,.556),sphere(3*Math.PI/22,b,.556),.026,.027);
-    }
+    roundedFrame(g,Array.from({length:80},(_,i)=>sphere(3*Math.PI/22,i*Math.PI/40,.556)),
+      [0,0,1],.026,.027,true);
     for (const x of [-.27,.27]) {
       g.beam([x,-.18,-.31],[x,-.18,.31],.046);
       g.beam([x,-.17,.27],[x,-.034,.31],.035);
@@ -107,18 +156,15 @@ function makeSperryModels(renderer) {
     g.beam([-.24,-.163,.15],[.24,-.163,.15],.035,.030);
   });
   const ballBearing=shape(renderer,steel,g=>{
-    for (let i=0;i<48;i++) {
-      const a=i*Math.PI/24, b=(i+1)*Math.PI/24;
-      const rim=t=>[.581*Math.cos(t),0,.581*Math.sin(t)];
-      g.beam(rim(a),rim(b),.080,.038);
-    }
+    const rim=t=>[.581*Math.cos(t),0,.581*Math.sin(t)];
+    roundedFrame(g,Array.from({length:96},(_,i)=>rim(i*Math.PI/48)),UP,.080,.038,true);
     for (const x of [-.52,.52]) g.beam([x,-.03,0],[x,-.32,0],.092);
   });
   const gunBody=shape(renderer,dark,g=>{
     g.beam([0,.015,.22],[0,.015,-.13],.108,.100);
     g.beam([0,.015,.10],[0,.075,.05],.058);
-    g.cylinder([0,.015,-.08],[0,.015,-.66],.027,16);
-    g.cylinder([0,.015,-.66],[0,.015,-.95],.015,16);
+    g.cylinder([0,.015,-.08],[0,.015,-.66],.027,36);
+    g.cylinder([0,.015,-.66],[0,.015,-.95],.015,36);
     g.beam([-.063,-.04,.13],[-.063,-.04,-.07],.021);
   });
   const optic=shape(renderer,dark,g=>{
@@ -127,7 +173,7 @@ function makeSperryModels(renderer) {
     for (const y of [-.048,.048]) g.beam([-.047,y,0],[.047,y,0],.009,.019);
   });
   const opticGlass=shape(renderer,glazing,g=>
-    g.quad([-.043,-.044,0],[.043,-.044,0],[.043,.044,0],[-.043,.044,0]));
+    g.quad([-.043,-.044,0],[.043,-.044,0],[.043,.044,0],[-.043,.044,0]),null,null,.45);
   const flash=shape(renderer,[1,.62,.17,.75],g=>{
     g.quad([-.08,0,0],[.08,0,0],[.025,0,-.18],[-.025,0,-.18]);
     g.quad([0,-.08,0],[0,.08,0],[0,.025,-.18],[0,-.025,-.18]);
@@ -309,12 +355,14 @@ class WaistCabin {
     },renderer.decal);
     this.frontSight = shape(renderer,[.19,.22,.23,1],g => {
       const surface = (ring,band) => {
-        const theta=ring/32*Math.PI*2;
+        const theta=ring/64*Math.PI*2;
         return [.035*Math.cos(theta),.015+.035*Math.sin(theta),-.779-band*.022];
       };
-      for (let ring=0;ring<32;ring++) for (let band=0;band<7;band++) {
-        if (band%2===1 && ring%4===(band%4===1?1:3)) continue;
-        g.quad(surface(ring,band),surface(ring+1,band),surface(ring+1,band+1),surface(ring,band+1));
+      const normal=ring=>[Math.cos(ring*Math.PI/32),Math.sin(ring*Math.PI/32),0];
+      for (let ring=0;ring<64;ring++) for (let band=0;band<7;band++) {
+        if (band%2===1 && Math.floor(ring/2)%4===(band%4===1?1:3)) continue;
+        const a=normal(ring), b=normal(ring+1);
+        g.smoothQuad([surface(ring,band),surface(ring+1,band),surface(ring+1,band+1),surface(ring,band+1)],[a,b,b,a]);
       }
       const [x,y,z]=WAIST_FRONT_SIGHT;
       g.beam([x,.035,z],[x,y-.007,z],.012);
@@ -323,10 +371,10 @@ class WaistCabin {
     });
     this.rearSight = shape(renderer,[.15,.17,.17,1],g => {
       const point = (segment,radius,depth) => {
-        const a=segment/36*Math.PI*2;
+        const a=segment/80*Math.PI*2;
         return V.add(WAIST_REAR_SIGHT,[Math.cos(a)*radius,Math.sin(a)*radius,depth]);
       };
-      for (let i=0;i<36;i++) {
+      for (let i=0;i<80;i++) {
         const z=-.002, depth=.004;
         const a=point(i,.027,z), b=point(i+1,.027,z);
         const c=point(i+1,.023,z), d=point(i,.023,z);
@@ -343,7 +391,7 @@ class WaistCabin {
       {positions:this.frames.positions,matrix:B17_ROOT,name:'frame'}];
     this.windowCollider = new TriangleCollider(shellParts);
     const exteriorParts = this.exterior.items.filter(({name,i,mesh}) =>
-      (this.showExterior(name) || name==='Exterior_chin_fairing') &&
+      (this.showExterior(name) || name==='Exterior_chin_fairing' || name==='Exterior_tail_glass') &&
       this.exterior.rest.visible[i] && !name.startsWith('Exterior_prop_') && mesh.count)
       .map(({name,i,mesh}) => ({name,positions:mesh.positions,matrix:multiply(B17_ROOT,this.exterior.rest.world[i])}));
     this.structure = new TriangleCollider([...exteriorParts,
@@ -376,14 +424,14 @@ class WaistCabin {
     this.sperryStations=Object.fromEntries(SPERRY_POSTS.map(side=>
       [side,[-1,1].map(hand=>({side,hand}))]));
     this.turretBarrel = shape(renderer,[.145,.15,.15,1],g=>
-      g.cylinder([0,.015,-.65],[0,.015,-.95],.015,12));
+      g.cylinder([0,.015,-.65],[0,.015,-.95],.015,40));
     this.chinBarrel = shape(renderer,[.13,.14,.14,1],g=>{
       const [,y,muzzle]=BARREL_LINE[1];
-      g.cylinder([0,y,-.085],[0,y,-.49],.023,20);
-      g.cylinder([0,y,-.49],[0,y,-.55],.020,20,.015);
-      g.cylinder([0,y,-.55],[0,y,muzzle+.016],.015,20);
-      for (let i=0;i<16;i++) {
-        const a=i*Math.PI/8, b=(i+1)*Math.PI/8;
+      g.cylinder([0,y,-.085],[0,y,-.49],.023,40);
+      g.cylinder([0,y,-.49],[0,y,-.55],.020,40,.015);
+      g.cylinder([0,y,-.55],[0,y,muzzle+.016],.015,40);
+      for (let i=0;i<40;i++) {
+        const a=i*Math.PI/20, b=(i+1)*Math.PI/20;
         const point=(angle,r,z)=>[r*Math.cos(angle),y+r*Math.sin(angle),z];
         g.quad(point(a,.015,muzzle+.016),point(b,.015,muzzle+.016),
           point(b,.015,muzzle),point(a,.015,muzzle));
@@ -393,17 +441,15 @@ class WaistCabin {
     });
     const tub=[[.395,0,.395],[.451,-.08,.465],[.470,-.19,.495],[.466,-.42,.503],
       [.432,-.55,.472],[.367,-.64,.410],[.245,-.685,.295],[0,-.70,0]];
-    const skin=([x,y,z],a,offset=0)=>[(x+offset)*Math.sin(a),y,(z+offset)*Math.cos(a)];
-    this.chinHousing=shape(renderer,[.52,.54,.51,1],g=>{
-      for (let i=1;i<tub.length;i++) for (let j=0;j<64;j++) {
-        const a=j*Math.PI/32, b=(j+1)*Math.PI/32;
-        g.quad(skin(tub[i-1],a),skin(tub[i-1],b),skin(tub[i],b),skin(tub[i],a));
-      }
-    });
+    const skin=(t,a,offset=0)=>{
+      const [x,y,z]=smoothProfile(tub,t);
+      return [(x+offset)*Math.sin(a),y,(z+offset)*Math.cos(a)];
+    };
+    this.chinHousing=shape(renderer,[.52,.54,.51,1],g=>revolvedSkin(g,skin,42,112));
     this.chinCovers=shape(renderer,[.19,.21,.18,1],g=>{
       for (const angle of [-.43,.43]) {
-        for (let i=2;i<7;i++) {
-          const top=tub[i-1], bottom=tub[i];
+        for (let i=7;i<36;i++) {
+          const top=i/42, bottom=(i+1)/42;
           g.quad(skin(top,angle-.073,.006),skin(top,angle+.073,.006),
             skin(bottom,angle+.073,.006),skin(bottom,angle-.073,.006));
           g.beam(skin(top,angle-.041,.009),skin(bottom,angle-.041,.009),.006);
@@ -420,7 +466,7 @@ class WaistCabin {
       }
     });
     this.chinGlass = shape(renderer,[.40,.62,.56,.23],g=>
-      g.quad([-.059,-.048,0],[.059,-.048,0],[.059,.05,0],[-.059,.05,0]));
+      g.quad([-.059,-.048,0],[.059,-.048,0],[.059,.05,0],[-.059,.05,0]),null,null,.45);
     this.chinSightSuspension = shape(renderer,[.19,.21,.17,1],g=>{
       const [x,y,z]=CHIN_SIGHT_CENTER;
       g.beam([x,.80,13.93],[x,.68,z],.05,.055);
@@ -446,11 +492,13 @@ class WaistCabin {
     this.tailGlass = shape(renderer,[.42,.65,.63,.25],g=>{
       const [,y,z]=TAIL_REFLECTOR, low=y-TAIL_GLASS_HALF_HEIGHT, high=y+TAIL_GLASS_HALF_HEIGHT;
       g.quad([-.052,low,z],[.052,low,z],[.052,high,z],[-.052,high,z]);
-    });
+    },null,null,.45);
+    this.cheyenneGlazing=shape(renderer,[.32,.63,.75,.22],g=>
+      ellipsoidSkin(g,[0,.57,-6.65],[.32,.33,.66],36,80),null,null,1);
     this.tailFrame = shape(renderer,[.33,.36,.29,1],g => {
       const arch=[[-.33,.43,-7.07],[-.33,.72,-7.07],[-.23,.88,-7.01],
         [.23,.88,-7.01],[.33,.72,-7.07],[.33,.43,-7.07]];
-      for (let i=1;i<arch.length;i++) g.beam(arch[i-1],arch[i],.035,.045);
+      roundedFrame(g,Array.from({length:36},(_,i)=>smoothProfile(arch,i/35)),[0,0,1],.035,.045);
       g.beam(arch[0],arch.at(-1),.055,.065);
       g.quad([-.31,.44,-7.055],[.31,.44,-7.055],[.31,.57,-7.055],[-.31,.57,-7.055]);
     });
@@ -467,7 +515,8 @@ class WaistCabin {
 
   showExterior(name) {
     return !name.startsWith('ExteriorGun_') && name !== 'Exterior_fuselage' && name!=='Exterior_chin_fairing' &&
-      !exteriorSperryPart(name) && name !== 'Exterior_fin' && !name.startsWith('Exterior_Waist_');
+      !exteriorSperryPart(name) && name !== 'Exterior_tail_glass' &&
+      name !== 'Exterior_fin' && !name.startsWith('Exterior_Waist_');
   }
 
   showInterior(name) {
@@ -562,6 +611,7 @@ class WaistCabin {
     r.queue(this.liner,native);
     r.queue(this.frames,native);
     r.queue(this.tailFin,native,5);
+    r.queue(this.cheyenneGlazing,root);
     r.queue(this.tailFrame,root);
     this.details.forEach(mesh => r.queue(mesh,root));
     this.supports.forEach(mesh => r.queue(mesh,root));
@@ -656,6 +706,7 @@ class WaistCabin {
   drawExternalTurrets(root) {
     const cabinRoot=multiply(root,trs({translation:[0,0,-V7_CABIN.waistOrigin]}));
     this.drawChinHousing(cabinRoot,0);
+    this.renderer.queue(this.cheyenneGlazing,cabinRoot);
     for (const station of this.chin) {
       this.renderer.queue(this.chinBarrel,multiply(cabinRoot,this.gun(station,0,0).bore));
     }

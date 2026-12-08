@@ -39,6 +39,25 @@ CORE = r"""() => {
   check(!document.querySelector('input[type=file]'),'importer present');
   $('btn-toggle-camo').click(); g.render();
   check(g.crt && $('game-wrap').classList.contains('crt') && r.gl.getError()===0,'CRT');
+  check(c.sperry.dome.count/3>5000 && (c.sperry.ball.count+c.sperry.ballGlass.count)/3>6000 &&
+    c.chinHousing.count/3>8000 && c.cheyenneGlazing.count/3>5000,'dense curved skins on all four turrets');
+  check([c.sperry.dome,c.sperry.ballGlass,c.sperry.opticGlass,c.chinGlass,c.tailGlass,c.cheyenneGlazing]
+    .every(mesh=>mesh.material.glass>0 && mesh.material.blend) &&
+    !c.chinHousing.material.glass && !c.sperry.flash.material.glass,
+    'glass is distinct from opaque metal and translucent flash');
+  const shine=(normal,glare)=>{
+    const center=[0,0,8], x=V.unit(V.cross(UP,normal)), y=V.cross(normal,x);
+    const at=(a,b)=>V.add(center,V.add(V.scale(x,a),V.scale(y,b)));
+    const pane=shape(r,[.32,.58,.62,.22],g=>g.quad(at(-2,-2),at(2,-2),at(2,2),at(-2,2)),null,null,glare);
+    r.begin([0,0,0],[0,0,1],UP,false,0,false);
+    r.queue(pane,identity()); r.draw();
+    const pixel=new Uint8Array(4);
+    r.gl.readPixels(g.canvas.width>>1,g.canvas.height>>1,1,1,r.gl.RGBA,r.gl.UNSIGNED_BYTE,pixel);
+    return pixel[0]+pixel[1]+pixel[2];
+  };
+  const sunNormal=V.unit(V.add([0,0,-1],V.unit([-.4,.82,.45])));
+  check(shine(sunNormal,1)>shine(sunNormal,0)+50 && shine(sunNormal,1)>shine([0,0,-1],1)+50,
+    'glass produces a stronger reflection only at the specular angle');
 
   const reports=[];
   const contacts=new Mission(c,{...sounds,radioCall(text,options){reports.push({text,...options});}},777);

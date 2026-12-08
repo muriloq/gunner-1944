@@ -54,6 +54,7 @@ class V7Renderer {
       uniform vec3 eye, emissive;
       uniform sampler2D tex;
       uniform bool textured, crt;
+      uniform float glass;
       uniform int paint;
       void main() {
         vec3 n = normalize(N), v = normalize(eye-P);
@@ -73,10 +74,24 @@ class V7Renderer {
         } else if (paint==5) c = vec3(.56,.60,.55);
         vec4 sampleColor = textured ? texture2D(tex,UV) : vec4(1.0);
         c = c * sampleColor.rgb * lit + vec3(sheen) + emissive;
+        float alpha = color.a * sampleColor.a;
+        if (glass>0.0) {
+          vec3 reflected = reflect(-v,n);
+          float facing = clamp(dot(n,v),0.0,1.0);
+          float fresnel = .04+.96*pow(1.0-facing,5.0);
+          float sunAngle = max(0.0,dot(reflected,sun));
+          float halo = pow(sunAngle,18.0);
+          float glint = pow(sunAngle,105.0);
+          float horizon = pow(max(0.0,1.0-abs(reflected.y)),11.0);
+          vec3 skyReflection = mix(vec3(.78,.83,.80),vec3(.30,.53,.76),smoothstep(-.2,.75,reflected.y));
+          c = mix(c,skyReflection,.35+fresnel*.48)
+            + glass*(vec3(.59,.70,.78)*(.23*horizon)+vec3(1.0,.88,.70)*(.40*halo+glint));
+          alpha = clamp(alpha*.58+glass*(.27*fresnel+.07*horizon+.11*halo+.35*glint),0.0,.69);
+        }
         float fog = smoothstep(210.0,3400.0,length(P-eye));
         c = mix(c,vec3(.46,.60,.67),fog*.83);
         if (crt) c = vec3(.16,1.0,.43)*(dot(c,vec3(.2126,.7152,.0722))*.86);
-        gl_FragColor = vec4(c,color.a*sampleColor.a);
+        gl_FragColor = vec4(c,alpha);
       }`;
     this.program = this.compile(vertex, fragment);
     this.skyProgram = this.compile(
@@ -100,7 +115,7 @@ class V7Renderer {
          gl_FragColor=vec4(c,1.);
        }`);
     this.a = Object.fromEntries(['position','normal','uv'].map(k => [k,gl.getAttribLocation(this.program,k)]));
-    this.u = Object.fromEntries(['vp','world','eye','color','emissive','tex','textured','crt','paint'].map(k => [k,gl.getUniformLocation(this.program,k)]));
+    this.u = Object.fromEntries(['vp','world','eye','color','emissive','tex','textured','crt','paint','glass'].map(k => [k,gl.getUniformLocation(this.program,k)]));
     this.skyA = gl.getAttribLocation(this.skyProgram, 'p');
     this.skyU = Object.fromEntries(['forward','right','up','aspect','time','crt','hangar'].map(k => [k,gl.getUniformLocation(this.skyProgram,k)]));
     this.skyTriangle = this.buffer(new Float32Array([-1,-1,3,-1,-1,3]));
@@ -198,7 +213,8 @@ class V7Renderer {
       const a = primitive.attributes, m = doc.materials[primitive.material], pbr = m.pbrMetallicRoughness;
       const texture = pbr.baseColorTexture ? textures[doc.textures[pbr.baseColorTexture.index].source] : null;
       return this.primitive(access(a.POSITION),access(a.NORMAL),access(a.TEXCOORD_0),
-        {color: pbr.baseColorFactor, emissive: m.emissiveFactor, blend: m.alphaMode === 'BLEND', airframe: m.name === 'airframe'},texture);
+        {color:pbr.baseColorFactor,emissive:m.emissiveFactor,blend:m.alphaMode==='BLEND',
+          airframe:m.name==='airframe',glass:m.alphaMode==='BLEND' && /glass|glazing/i.test(m.name)?1:0},texture);
     }));
     const props = (doc.animations || []).find(a => a.name === 'Propellers');
     const channels = props ? props.channels.map(channel => {
@@ -319,6 +335,7 @@ class V7Renderer {
       gl.uniform4fv(u.color,m.color);
       gl.uniform3fv(u.emissive,m.emissive || [0,0,0]);
       gl.uniform1i(u.paint,paint);
+      gl.uniform1f(u.glass,m.glass??0);
       gl.uniform1i(u.textured,Boolean(mesh.texture));
       if (mesh.texture) gl.bindTexture(gl.TEXTURE_2D,mesh.texture);
       this.attribute(a.position,mesh.p,3); this.attribute(a.normal,mesh.n,3); this.attribute(a.uv,mesh.uv,2);
@@ -338,13 +355,20 @@ class V7Renderer {
 
 class Geometry {
   constructor() { this.p = []; this.n = []; this.uv = []; }
-  triangle(a,b,c, uv = [[0,0],[0,0],[0,0]]) {
-    const n = V.unit(V.cross(V.sub(b,a),V.sub(c,a)));
-    this.p.push(...a,...b,...c); this.n.push(...n,...n,...n); this.uv.push(...uv.flat());
+  triangle(a,b,c, uv = [[0,0],[0,0],[0,0]], normals) {
+    if (!normals) {
+      const n=V.unit(V.cross(V.sub(b,a),V.sub(c,a)));
+      normals=[n,n,n];
+    }
+    this.p.push(...a,...b,...c); this.n.push(...normals.flat()); this.uv.push(...uv.flat());
   }
   quad(a,b,c,d) {
     this.triangle(a,b,c,[[0,0],[1,0],[1,1]]);
     this.triangle(a,c,d,[[0,0],[1,1],[0,1]]);
+  }
+  smoothQuad([a,b,c,d],[na,nb,nc,nd]) {
+    this.triangle(a,b,c,undefined,[na,nb,nc]);
+    this.triangle(a,c,d,undefined,[na,nc,nd]);
   }
   beam(a,b,width,depth = width) {
     const f = V.unit(V.sub(b,a));
@@ -356,14 +380,17 @@ class Geometry {
     this.quad(...s); this.quad(...e);
   }
   cylinder(a,b,radius,steps = 20,r2 = radius) {
-    const f = V.unit(V.sub(b,a)), r = V.unit(V.cross(Math.abs(f[1]) > .95 ? [1,0,0] : UP,f));
+    const axis=V.sub(b,a), f=V.unit(axis), r=V.unit(V.cross(Math.abs(f[1]) > .95 ? [1,0,0] : UP,f));
     const u = V.cross(f,r);
+    const slope=(radius-r2)/V.length(axis);
     const offset = t => V.add(V.scale(r,Math.cos(t)),V.scale(u,Math.sin(t)));
     for (let i=0;i<steps;i++) {
       const p=offset(i/steps*Math.PI*2), q=offset((i+1)/steps*Math.PI*2);
       const c=V.add(a,V.scale(p,radius)), d=V.add(a,V.scale(q,radius));
       const e=V.add(b,V.scale(q,r2)), g=V.add(b,V.scale(p,r2));
-      this.quad(c,d,e,g); this.triangle(a,c,d); this.triangle(b,e,g);
+      const np=V.unit(V.add(p,V.scale(f,slope))), nq=V.unit(V.add(q,V.scale(f,slope)));
+      this.smoothQuad([c,d,e,g],[np,nq,nq,np]);
+      this.triangle(a,c,d); this.triangle(b,e,g);
     }
   }
   disc() {
@@ -374,9 +401,9 @@ class Geometry {
   }
 }
 
-function shape(renderer, color, fill, texture = null, emissive = null) {
+function shape(renderer, color, fill, texture = null, emissive = null, glass = 0) {
   const g = new Geometry();
   fill(g);
   return renderer.primitive(new Float32Array(g.p),new Float32Array(g.n),new Float32Array(g.uv),
-    {color,blend:color[3]<1,emissive},texture);
+    {color,blend:color[3]<1,emissive,glass},texture);
 }
