@@ -293,7 +293,7 @@ CORE = r"""() => {
   for(let i=0;i<CROSS_TIME/STEP;i++) stepHeat(false);
   check(hot.side===-1 && !hot.cross && starboard.overheated && port.heat===0,'independent station cooling');
   stepHeat();
-  check(port.belt===1 && port.heat>0 && hot.ammo===ammo-1,'other station remains usable');
+  check(port.belt===1 && port.heat>0 && hot.ammo===599 && starboard.ammo===ammo,'other station remains usable');
   while (starboard.overheated && hot.time<heatAt+8) stepHeat(false);
   const cooledAfter=hot.time-heatAt;
   check(!starboard.overheated && starboard.heat<=HEAT_READY && cooledAfter>5.8 && cooledAfter<6.1,
@@ -314,7 +314,7 @@ CORE = r"""() => {
   jammed.trigger(true);
   check(jamGun.belt===1 && !jamGun.jam,'same roll passes with a cool gun');
   jammed.bullets=[];
-  jammed.fireCooldown=0;
+  jamGun.cooldown=0;
   jamGun.heat=.85;
   const jamAmmo=jammed.ammo;
   jammed.trigger(true);
@@ -334,21 +334,21 @@ CORE = r"""() => {
   transfer(false);
   check(jamGun.jam==='return' && jammed.side===-1 && !goodGun.jam,'jam stays with the departed post');
   jammed.trigger(true);
-  check(goodGun.belt===1 && jammed.ammo===jamAmmo-1,'the second gun is usable');
+  check(goodGun.belt===1 && jammed.ammo===599 && jamGun.ammo===jamAmmo,'the second gun is usable');
   jammed.beginCross(false);
   for(let i=0;i<110;i++) jammed.advanceGun(STEP,false);
   check(jamGun.jam==='return','the return must finish');
   for(let i=110;i<CROSS_TIME/STEP;i++) jammed.advanceGun(STEP,false);
   jammed.trigger(true);
-  check(!jamGun.jam && jamGun.belt===2 && jammed.ammo===jamAmmo-2,'return to the affected post clears the jam');
+  check(!jamGun.jam && jamGun.belt===2 && jammed.ammo===jamAmmo-1,'return to the affected post clears the jam');
   check(jamAlarms.length===1,'jam call plays once for the entire sequence');
 
   const aiJam=new Mission(c,sounds,777);
-  aiJam.groups=[];
-  aiJam.nextWave=1000;
   aiJam.guns[1].jam='release';
-  for(let i=0;i<720;i++) aiJam.tick(STEP,false,true);
-  check(!aiJam.guns[1].jam && aiJam.side===1,'demo performs the same release and return sequence');
+  aiJam.guns[1].clearJamAt=3;
+  aiJam.time=3;
+  aiJam.advanceGun(STEP,false,true);
+  check(!aiJam.guns[1].jam && aiJam.side===1,'AI clears its jam in place');
 
   const incoming=new Mission(c,sounds,777);
   const pos=V.add(incoming.player.pos,[20,.12,4.1]);
@@ -358,8 +358,9 @@ CORE = r"""() => {
 
   const switching=new Mission(c,sounds,777);
   setAim(switching,58,0);
-  switching.tick(STEP,false,false);
-  check(switching.cross,'58 degree command');
+  switching.beginCross(false,-1);
+  switching.advanceGun(STEP,false);
+  check(switching.cross,'manual waist transfer');
   for(let i=1;i<CROSS_TIME/STEP-1;i++){switching.advanceGun(STEP,false);switching.trigger(true);}
   check(switching.cross && switching.side===-1 && switching.ammo===600,'crossing duration or lock');
   switching.advanceGun(STEP,false);
@@ -369,8 +370,8 @@ CORE = r"""() => {
   tail.jamRandom=()=>1;
   const behind=aircraft('behind','FW190',V.add(tail.player.pos,[0,0,-320]),0,tail.player.speed);
   tail.groups=[{members:[behind]}];
-  tail.automaticPost(false);
-  check(tail.cross?.to===0,'enemy directly aft selects the Cheyenne');
+  tail.beginCross(false,0);
+  check(tail.cross?.to===0,'selected Cheyenne transfer');
   for(let i=0;i<1/STEP;i++) tail.advanceGun(STEP,false);
   check(!tail.cross && tail.side===0,'transfer into the Cheyenne takes one second');
   tail.trigger(true);
@@ -414,8 +415,8 @@ CORE = r"""() => {
     const flanker=aircraft('flank','BF109',V.add(tail.player.pos,[side*300,0,0]),0,tail.player.speed);
     tail.groups=[{members:[flanker]}];
     tail.time+=.5;
-    tail.automaticPost(false);
-    check(tail.cross?.to===side,'automatic traverse selects flank '+side);
+    tail.beginCross(false,side);
+    check(tail.cross?.to===side,'selected waist transfer '+side);
     const duration=tail.cross.duration;
     for(let i=0;i<duration/STEP;i++) tail.advanceGun(STEP,false);
   }
@@ -424,8 +425,8 @@ CORE = r"""() => {
   chin.jamRandom=()=>1;
   const headOn=aircraft('head-on','FW190',V.add(chin.player.pos,[0,0,620]),Math.PI,135);
   chin.groups=[{members:[headOn]}];
-  chin.automaticPost(false);
-  check(chin.cross?.to===CHIN_POST,'fighter ahead selects the Bendix');
+  chin.beginCross(false,CHIN_POST);
+  check(chin.cross?.to===CHIN_POST,'selected Bendix transfer');
   for(let i=0;i<1/STEP-1;i++) chin.advanceGun(STEP,false);
   chin.trigger(true);
   check(chin.ammo===600,'Bendix transfer blocks fire until one second');
@@ -454,8 +455,8 @@ CORE = r"""() => {
     const target=aircraft('vertical','BF109',
       V.add(turret.player.pos,[15,upper?330:-330,130]),0,turret.player.speed);
     turret.groups=[{members:[target]}];
-    turret.automaticPost(false);
-    check(turret.cross?.to===side,'vertical contact selects the correct Sperry');
+    turret.beginCross(false,side);
+    check(turret.cross?.to===side,'selected Sperry transfer');
     for(let i=0;i<1/STEP;i++) turret.advanceGun(STEP,false);
     turret.trigger(true);
     check(turret.side===side && turret.ammo===598 && turret.bullets.length===2 &&
@@ -569,7 +570,7 @@ CORE = r"""() => {
     Math.atan2(-150,-680),155);
   e.groups=[{stage:'attack',members:[attack],tactic:'head-on',target:e.player}];
   let peakBank=0, steepest=0, formationError=0, minSpacing=Infinity;
-  let maxIndicated=cruiseIndicated, lowestVsi=0, highestVsi=0, descentLag=false;
+  let maxIndicated=cruiseIndicated, minIndicated=cruiseIndicated, lowestVsi=0, highestVsi=0, descentLag=false;
   let noseDown=false, noseUp=false, bankIndicated=false;
   const startAltitude=e.player.pos[1];
   for(let i=0;i<55/STEP;i++) {
@@ -579,6 +580,7 @@ CORE = r"""() => {
     peakBank=Math.max(peakBank,Math.abs(e.player.roll));
     steepest=Math.min(steepest,e.player.climb);
     maxIndicated=Math.max(maxIndicated,instruments.indicatedMph);
+    minIndicated=Math.min(minIndicated,instruments.indicatedMph);
     lowestVsi=Math.min(lowestVsi,instruments.verticalFpm);
     highestVsi=Math.max(highestVsi,instruments.verticalFpm);
     noseDown ||= instruments.pitch<radians(-2);
@@ -602,39 +604,84 @@ CORE = r"""() => {
     'bomber regains route and altitude');
   check(formationError<38 && minSpacing>63,'evasive formation spacing');
   check(noseDown && noseUp && bankIndicated,'horizon shows bank, dive and climb');
-  check(maxIndicated>cruiseIndicated+5 && Math.abs(instruments.indicatedMph-cruiseIndicated)<.1,
-    'indicated airspeed increases in the dive and returns to cruise');
+  check(maxIndicated>cruiseIndicated+9 && minIndicated<cruiseIndicated-3 &&
+    Math.abs(instruments.indicatedMph-cruiseIndicated)<.1,
+    'indicated airspeed increases in the dive, drops in the climb, and returns to cruise');
   check(descentLag && lowestVsi< -700 && highestVsi>400 && Math.abs(instruments.verticalFpm)<5,
     'variometer lags, registers both descent and climb, and returns to zero');
 
+  const crew=new Mission(c,sounds,111);
+  crew.updateFlight=()=>{};
+  crew.jamRandom=()=>1;
+  const aft=aircraft('crew-aft','BF109',V.add(crew.player.pos,[0,0,-320]),0,0);
+  aft.hp=999; aft.spawnWave=1;
+  crew.groups=[{members:[aft]}];
+  for (let i=0;i<240;i++) crew.tick(STEP,false,false);
+  check(crew.side===1 && crew.guns[0].ammo<MAX_AMMO && crew.guns[1].ammo===MAX_AMMO,
+    'AI tail fires independently while the player owns the waist gun');
+  const aftGun=crew.guns[0], aimed=[aftGun.yaw,aftGun.pitch], aftAmmo=aftGun.ammo;
+  check(crew.selectPost(0,false) && close(crew.command[0],aimed[0]) && close(crew.command[1],aimed[1]),
+    'taking over preserves the turret aim');
+  for (let i=0;i<120;i++) crew.tick(STEP,false,false);
+  check(aftGun.ammo===aftAmmo && crew.guns[1].ai.senseAt>0,
+    'AI releases the selected turret immediately and takes the former player station');
+
+  const sectors=new Mission(c,sounds,122);
+  sectors.updateFlight=()=>{};
+  const sectorContact=(id,offset)=>{
+    const contact=aircraft(id,'BF109',V.add(sectors.player.pos,offset),0,0);
+    contact.hp=999; contact.spawnWave=1;
+    return contact;
+  };
+  const blind=sectorContact('outside-arc',[185,0,-85]);
+  const needsTraverse=sectorContact('needs-traverse',[315,0,-60]);
+  const screened=sectorContact('behind-airframe',[385,15,180]);
+  const exposed=sectorContact('exposed',[442,0,45]);
+  const opposite=sectorContact('opposite',[-390,0,12]);
+  sectors.guns[1].yaw=-.29;
+  sectors.groups=[{members:[blind,needsTraverse,screened,exposed,opposite]}];
+  for (let i=0;i<240;i++) sectors.tick(STEP,false,true);
+  check(sectors.guns[1].ai.target?.id===exposed.id && sectors.guns[1].belt>0,
+    'starboard ignores contacts outside its arc or behind the airframe and prefers a clear shot');
+  check(sectors.guns[-1].ai.target?.id===opposite.id && sectors.guns[-1].belt>0,
+    'port independently fires at a different contact');
+  exposed.hp=0;
+  for (let i=0;i<240;i++) sectors.tick(STEP,false,true);
+  check(sectors.guns[1].ai.target?.id===needsTraverse.id,
+    'starboard picks another reachable target when its first target is gone');
+
   const demo=new Mission(c,sounds,281), modes=new Set(), targets=new Set();
-  let enemyTracers=0, escortTracers=0, chinRounds=0, ballRounds=0;
+  let enemyTracers=0, escortTracers=0, concurrent=false;
   for(let i=0;i<120*540 && demo.integrity;i++) {
-    const shots=demo.telemetry.shots;
     demo.tick(STEP,false,true);
-    if (demo.side===CHIN_POST) chinRounds+=demo.telemetry.shots-shots;
-    if (demo.side===BALL_POST) ballRounds+=demo.telemetry.shots-shots;
     demo.escorts.forEach(a=>modes.add(a.mode));
     demo.groups.forEach(a=>targets.add(a.target.id));
     enemyTracers=demo.telemetry.enemyTracers;
     escortTracers=demo.telemetry.escortTracers;
+    concurrent ||= new Set(demo.bullets.filter(shot=>shot.team==='player').map(shot=>shot.station)).size>1;
+    if (demo.wave>=4 && demo.kills && demo.telemetry.missed && modes.size===3 && targets.size===3 &&
+        demo.telemetry.wingHits && enemyTracers && escortTracers && concurrent &&
+        GUN_POSTS.every(side=>demo.guns[side].belt)) break;
   }
-  check(demo.kills>0 && demo.escortKills>0 && demo.telemetry.playerHits>0 && demo.telemetry.missed>0,
+  check(demo.kills>0 && demo.telemetry.playerHits>0 && demo.telemetry.missed>0,
     'demo hits and misses '+JSON.stringify({kills:demo.kills,escortKills:demo.escortKills,...demo.telemetry}));
+  const chinRounds=demo.guns[CHIN_POST].belt, ballRounds=demo.guns[BALL_POST].belt;
   check(chinRounds>0,'demo fires the Bendix during normal play');
   check(ballRounds>0,'demo fires the ventral Sperry during normal play');
+  check(GUN_POSTS.every(side=>demo.guns[side].belt>0),'AI fires every station in demo');
+  check(concurrent,'different AI turrets have rounds in flight at the same time');
   check(demo.wave>=4 && modes.size===3,'progressive groups and escort state changes');
   check(targets.size===3 && demo.telemetry.wingHits>0,'all bombers attacked');
   check(enemyTracers>0 && escortTracers>0,'fighters actually fire both tracer types');
   check(sounds.lines.some(line=>CELEBRATIONS.some(c=>line===c[0])),'kill callout');
-  check(demo.integrity===0,'natural mission end');
+  check(!demo.cross && demo.side===1,'demo crews operate in place');
 
   // Read real WebGL pixels through the starboard window for both colors.
   g.crt=false;
   g.start(false);
   const m=g.mission, base=m.player.pos;
   const fighterSounds=[];
-  m.sound={...sounds,playFighterShot(distance,pan){fighterSounds.push({distance,pan});}};
+  m.sound={...sounds,playFighterShot(distance,pan,doppler){fighterSounds.push({distance,pan,doppler});}};
   const dot=(x,y,z)=>V.add(base,[x,y,z]);
   const inbound=aircraft('tracer-enemy','BF109',dot(150,0,8),-Math.PI/2,148);
   const outbound=aircraft('tracer-escort','P51D',dot(72,3,-9),Math.PI/2,148);
@@ -643,8 +690,9 @@ CORE = r"""() => {
   m.pilotShot(inbound,targetA,'enemy');
   m.pilotShot(outbound,targetB,'escort');
   check(fighterSounds.length===2 && fighterSounds[0].distance>fighterSounds[1].distance &&
-    fighterSounds.every(shot=>Number.isFinite(shot.pan) && Math.abs(shot.pan)<=1),
-    'one spatial sound per enemy and escort shot');
+    fighterSounds.every(shot=>Number.isFinite(shot.pan) && Math.abs(shot.pan)<=1) &&
+    fighterSounds[0].doppler>1 && fighterSounds[1].doppler<1,
+    'enemy and escort shots include spatial audio and approach/recession Doppler');
   m.sound=g.sound;
   m.updateProjectiles(.08);
   g.render();
@@ -656,17 +704,19 @@ CORE = r"""() => {
     if(red>236 && green>65 && green<170 && b<70) orange++;
     if(b>244 && red<163 && green>185) blue++;
   }
-  check(orange>5 && blue>5,'rendered fighter tracer pixels '+orange+'/'+blue);
+  check(orange>=2 && blue>=2,'rendered fighter tracer pixels in the smaller views '+orange+'/'+blue);
   const hudText=[];
   const fill=g.ctx.fillText.bind(g.ctx);
   g.ctx.fillText=(text,...args)=>{hudText.push(text);fill(text,...args);};
   m.player.yaw=radians(-21);
   g.render();
   g.ctx.fillText=fill;
-  check(hudText.includes('PONTOS 0'),'live score on HUD');
-  check(['VEL. IND.','MPH','339° T','1000 PÉS/MIN','RADS','1 / 2 / 3','CALOR BOR','CALOR BOM','CALOR CAU',
-    'CALOR NAR','CALOR SUP','CALOR INF','PLANTA','PERFIL','RADAR','1 km','INIMIGO','CAÇA AL.','BOMB. AL.']
+  check(hudText.some(label=>label.includes('PONTOS 0')),'live score on HUD');
+  check(hudText.includes(String(Math.round(m.flightInstruments.indicatedMph))),'digital IAS is visible on the dial');
+  check(['VEL. IND.','MPH','339° T','1000 PÉS/MIN','RADS','VOCÊ','CALOR 0%','PLANTA','PERFIL','RADAR','1 km','INIMIGO','CAÇA AL.','BOMB. AL.']
     .every(label=>hudText.includes(label)), 'Portuguese HUD, radar legend, instruments and reticle');
+  check(hudText.filter(label=>label==='IA').length===5 && hudText.filter(label=>label==='VOCÊ').length===1,
+    'six player and AI panels');
   const plane={pos:[10,1000,20],yaw:radians(90)};
   const above=radarPlot(plane,{pos:[510,1450,20]},108,39);
   const below=radarPlot(plane,{pos:[10,550,-480]},108,39);
@@ -685,7 +735,7 @@ CORE = r"""() => {
   m.radioUntil=m.time+1;
   g.render();
   g.ctx.fillText=fill;
-  check(['SCORE 0','AIR SPEED','HOSTILE','ALLY FTR','ALLY BMB','English sample']
+  check(hudText.some(label=>label.includes('SCORE 0')) && ['AIR SPEED','HOSTILE','ALLY FTR','ALLY BMB','English sample']
     .every(label=>hudText.includes(label)) && !hudText.includes(m.call.pt),'English HUD and radio captions');
   $('language-control').click();
   const diagram=document.createElement('canvas'); diagram.width=400; diagram.height=420;
@@ -745,9 +795,9 @@ CORE = r"""() => {
     check(close(outgoing.fade,.5) && V.length(V.sub(outgoing.eye,original.eye))<1e-6,
       'nose and tail transfers fade the stationary outgoing view');
     m.cross.elapsed=.5;
-    const covered=g.camera(viewRoot);
+    const covered=g.camera(viewRoot,to);
     m.cross.elapsed=.75;
-    const incoming=g.camera(viewRoot);
+    const incoming=g.camera(viewRoot,to);
     check(close(covered.fade,1) && close(incoming.fade,.5) &&
       V.length(V.sub(outgoing.eye,incoming.eye))>1 && V.length(V.sub(covered.eye,incoming.eye))<1e-6,
       'nose and tail transfers switch camera only under full black');
@@ -766,10 +816,12 @@ CORE = r"""() => {
   const drawnReceivers=r.opaque.filter(i=>receivers.some(part=>part.mesh===i.mesh));
   check(new Set(receivers.map(part=>part.name)).size===2 && drawnReceivers.length===receivers.length,
     'both Cheyenne receivers stay visible below the sight');
+  const tailCamera=g.camera(viewRoot,0);
+  const tailVP=multiply(projection(1),viewMatrix(tailCamera.eye,tailCamera.forward,tailCamera.up));
   const clearBelow=-Math.tan(3*RING_RAD+.01)/Math.tan(FOV/2);
   for (const {mesh,matrix} of drawnReceivers) {
     for (let i=0;i<mesh.positions.length;i+=3) {
-      const point=project(r.vp,transform(matrix,mesh.positions.subarray(i,i+3)));
+      const point=project(tailVP,transform(matrix,mesh.positions.subarray(i,i+3)));
       check(point && point[1]<clearBelow,
         'Cheyenne receiver clears the reticle and the view directly beneath it');
     }
@@ -804,7 +856,7 @@ CORE = r"""() => {
     overheat:{seconds:heatAt,cooldown:cooledAfter,alarms:alarms.length},
     jams:{tested:jammed.telemetry.jams,cleared:!jamGun.jam},
     caseAnimation:{beltMidpoint:midway,bounced},
-    formation:{peakBank,steepest,formationError,minSpacing},
+    formation:{peakBank,steepest,formationError,minSpacing,cruiseIndicated,minIndicated,maxIndicated},
     demo:{wave:demo.wave,kills:demo.kills,escortKills:demo.escortKills,score:demo.score,
       time:Math.round(demo.time),targets:[...targets],ballRounds,...demo.telemetry}};
 }"""
@@ -837,7 +889,10 @@ CONTROLS = r"""() => {
   key('keydown','KeyH');
   g.start(false);
   const m=g.mission;
-  g.canvas.dispatchEvent(new PointerEvent('pointermove',{pointerType:'mouse',clientX:innerWidth*.55,clientY:innerHeight*.5,bubbles:true}));
+  m.groups=[]; m.nextWave=1000;
+  const first=stationLayout(innerWidth,innerHeight,false)[0];
+  g.canvas.dispatchEvent(new PointerEvent('pointermove',{pointerType:'mouse',
+    clientX:first.x+first.w*.55,clientY:first.y+first.h*.5,bubbles:true}));
   check(m.command[0]>0,'mouse fallback');
   const initial=m.command[0];
   Object.defineProperty(document,'pointerLockElement',{configurable:true,value:g.canvas});
@@ -852,6 +907,12 @@ CONTROLS = r"""() => {
   check(m.cross,'Q');
   for(let i=0;i<16;i++)tick(125);
   check(!m.cross && m.side===-1,'cross at 8 simulated FPS');
+  key('keydown','Digit5'); key('keyup','Digit5');
+  check(m.side===DORSAL_POST && !m.cross,'number key jumps to the upper Sperry');
+  const portPanel=stationLayout(innerWidth,innerHeight,false)[1];
+  g.canvas.dispatchEvent(new PointerEvent('pointerdown',{pointerType:'mouse',button:0,
+    clientX:portPanel.x+20,clientY:portPanel.y+10,bubbles:true}));
+  check(m.side===-1 && !g.mouseFire,'click another pane selects without firing');
 
   const buttons=Array.from({length:17},()=>({pressed:false,value:0}));
   const device={buttons,axes:[.8,0],connected:true,index:0};
@@ -957,6 +1018,35 @@ def main():
             far[1]<near[0] && muted[0]===0 && muted[1]===0;
         }""")
         assert fighter_audio, 'Fighter shots should be audible at 500 m, fade with distance, and pan'
+        engine_audio = page.evaluate("""async () => {
+          const listener={position:[0,0,0],velocity:[0,0,65],right:[1,0,0],soundSpeed:320};
+          const approaching=spatialFlightAudio([0,0,200],[0,0,-125],listener);
+          const departing=spatialFlightAudio([0,0,200],[0,0,125],listener);
+          const renderEngine=async spatial=>{
+            const sound=new SoundEngine();
+            sound.ctx=new OfflineAudioContext(1,48000,48000);
+            sound.master=sound.ctx.createGain();
+            sound.master.connect(sound.ctx.destination);
+            sound.setVoice(false);
+            sound.syncFighterEngines([{id:'enemy',key:'FW190',speed:160,...spatial}]);
+            const samples=(await sound.ctx.startRendering()).getChannelData(0).subarray(12000);
+            const levelAt=frequency=>{
+              let cosine=0,sine=0;
+              for (let i=0;i<samples.length;i++) {
+                const phase=2*Math.PI*frequency*i/48000;
+                cosine+=samples[i]*Math.cos(phase);
+                sine+=samples[i]*Math.sin(phase);
+              }
+              return Math.hypot(cosine,sine)*2/samples.length;
+            };
+            return [levelAt(43*approaching.doppler),levelAt(43*departing.doppler)];
+          };
+          return [approaching.doppler,departing.doppler,...await renderEngine(approaching),...await renderEngine(departing)];
+        }""")
+        up, down, approach_high, approach_low, depart_high, depart_low = engine_audio
+        assert up > 1 > down and approach_high > .01 and depart_low > .01, engine_audio
+        assert approach_high > approach_low * 5 and depart_low > depart_high * 5, engine_audio
+        print('Enemy engine pitch rises on approach and falls on departure')
         response = page.evaluate("""async () => {
           async function level(frequency) {
             const ctx = new OfflineAudioContext(1, 24000, 48000);
@@ -1033,8 +1123,10 @@ def main():
         assert mobile.evaluate('positionFiring.mission.ammo < 600')
         cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
         assert mobile.evaluate('!positionFiring.touchFire')
-        cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': 170, 'y': 380}]})
-        cdp.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': [{'x': 205, 'y': 389}]})
+        panel = mobile.evaluate("stationLayout(innerWidth,innerHeight,true)[1]")
+        x, y = panel['x']+30, panel['y']+40
+        cdp.send('Input.dispatchTouchEvent', {'type':'touchStart','touchPoints':[{'x':x,'y':y}]})
+        cdp.send('Input.dispatchTouchEvent', {'type':'touchMove','touchPoints':[{'x':x+35,'y':y+9}]})
         cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
         assert mobile.evaluate('positionFiring.mission.command[0] > 0')
         print('Mobile touch aim, fire and crossing')

@@ -27,6 +27,19 @@ function nodeMatrices(doc, pose) {
   return {world, visible};
 }
 
+function meshBounds(mesh) {
+  const min=[Infinity,Infinity,Infinity], max=[-Infinity,-Infinity,-Infinity];
+  const p=mesh.positions;
+  for (let i=0;i<p.length;i+=3) {
+    for (let axis=0;axis<3;axis++) {
+      const value=p[i+axis];
+      min[axis]=Math.min(min[axis],value);
+      max[axis]=Math.max(max[axis],value);
+    }
+  }
+  return {center:V.mix(min,max,.5),half:V.scale(V.sub(max,min),.5)};
+}
+
 class V7Renderer {
   constructor(canvas) {
     this.canvas = canvas;
@@ -290,6 +303,12 @@ class V7Renderer {
 
   queue(mesh, matrix, paint = 0) {
     const item = {mesh, matrix, paint};
+    if (this.frustum) {
+      const {center,half}=mesh.bounds ??= meshBounds(mesh);
+      item.center=transform(matrix,center);
+      item.half=[0,1,2].map(i=>
+        Math.abs(matrix[i])*half[0]+Math.abs(matrix[i+4])*half[1]+Math.abs(matrix[i+8])*half[2]);
+    }
     (mesh.material.blend ? this.alpha : this.opaque).push(item);
   }
 
@@ -300,27 +319,36 @@ class V7Renderer {
     gl.enableVertexAttribArray(index);
   }
 
-  begin(eye, forward, up, crt, time, hangar) {
+  begin(eye, forward, up, crt, time, hangar, panel=null, reuseScene=false) {
     const gl = this.gl, c = this.canvas;
     const dpr = Math.min(window.devicePixelRatio || 1,1.5);
     const w = Math.max(1,Math.round(c.clientWidth*dpr)), h = Math.max(1,Math.round(c.clientHeight*dpr));
     if (c.width !== w || c.height !== h) { c.width=w; c.height=h; }
-    this.opaque = []; this.alpha = []; this.eye = eye;
-    gl.viewport(0,0,w,h);
+    if (!reuseScene) { this.opaque = []; this.alpha = []; }
+    this.eye = eye;
+    const x=panel?Math.round(panel.x*dpr):0, y=panel?h-Math.round((panel.y+panel.h)*dpr):0;
+    const viewWidth=panel?Math.max(1,Math.round((panel.x+panel.w)*dpr)-x):w;
+    const viewHeight=panel?Math.max(1,h-Math.round(panel.y*dpr)-y):h;
+    gl.viewport(x,y,viewWidth,viewHeight);
+    gl.enable(gl.SCISSOR_TEST);
+    gl.scissor(x,y,viewWidth,viewHeight);
     gl.clear(gl.DEPTH_BUFFER_BIT);
+    gl.disable(gl.SCISSOR_TEST);
     gl.disable(gl.DEPTH_TEST);
     gl.useProgram(this.skyProgram);
     const right = V.unit(V.cross(up,forward)), vertical = V.cross(forward,right);
     const u = this.skyU, fov=hangar?HANGAR_FOV:FOV;
     gl.uniform3fv(u.forward,forward); gl.uniform3fv(u.right,right); gl.uniform3fv(u.up,vertical);
-    gl.uniform1f(u.aspect,w/h); gl.uniform1f(u.time,time); gl.uniform1i(u.crt,crt); gl.uniform1i(u.hangar,hangar);
+    gl.uniform1f(u.aspect,viewWidth/viewHeight); gl.uniform1f(u.time,time); gl.uniform1i(u.crt,crt); gl.uniform1i(u.hangar,hangar);
     gl.uniform1f(u.halfView,Math.tan(fov/2));
     this.attribute(this.skyA,this.skyTriangle,2);
     gl.drawArrays(gl.TRIANGLES,0,3);
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LEQUAL);
     gl.useProgram(this.program);
-    const vp = this.vp = multiply(projection(w/h,fov),viewMatrix(eye,forward,up));
+    const vp = this.vp = multiply(projection(viewWidth/viewHeight,fov),viewMatrix(eye,forward,up));
+    this.frustum=panel?[0,1,2].flatMap(i=>[-1,1].map(sign=>
+      [0,4,8,12].map(col=>vp[3+col]+sign*vp[i+col]))):null;
     gl.uniformMatrix4fv(this.u.vp,false,vp);
     gl.uniform3fv(this.u.eye,eye);
     gl.uniform1i(this.u.crt,crt);
@@ -330,6 +358,9 @@ class V7Renderer {
 
   draw() {
     const gl = this.gl, u = this.u, a = this.a;
+    const visible = ({center,half})=>!this.frustum || this.frustum.every(([x,y,z,d])=>
+      x*center[0]+y*center[1]+z*center[2]+d+
+        Math.abs(x)*half[0]+Math.abs(y)*half[1]+Math.abs(z)*half[2]>=0);
     const draw = ({mesh,matrix,paint}) => {
       const m = mesh.material;
       gl.uniformMatrix4fv(u.world,false,matrix);
@@ -342,13 +373,13 @@ class V7Renderer {
       this.attribute(a.position,mesh.p,3); this.attribute(a.normal,mesh.n,3); this.attribute(a.uv,mesh.uv,2);
       gl.drawArrays(gl.TRIANGLES,0,mesh.count);
     };
-    this.opaque.forEach(draw);
+    for (const item of this.opaque) if (visible(item)) draw(item);
     const distance = item => V.length(V.sub(this.eye,[item.matrix[12],item.matrix[13],item.matrix[14]]));
-    this.alpha.sort((a,b) => distance(b)-distance(a));
+    const transparent=this.alpha.filter(visible).sort((a,b) => distance(b)-distance(a));
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
     gl.depthMask(false);
-    this.alpha.forEach(draw);
+    transparent.forEach(draw);
     gl.depthMask(true);
     gl.disable(gl.BLEND);
   }

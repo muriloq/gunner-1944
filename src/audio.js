@@ -1,4 +1,20 @@
 const RADIO_PHRASE_GAP = .10;
+const FIGHTER_ENGINE_RANGE = 1500;
+const FIGHTER_ENGINE_SOUND = {
+  FW190:{pulse:43,harmonics:[0,.69,.40,.16,.22,.10,.07,.05]},
+  BF109:{pulse:49,harmonics:[0,.47,.27,.32,.15,.20,.08,.07]}
+};
+
+function spatialFlightAudio(position,velocity,listener) {
+  const offset=V.sub(position,listener.position);
+  const direction=V.unit(offset);
+  const radial=v=>clamp(V.dot(v,direction),-listener.soundSpeed*.85,listener.soundSpeed*.85);
+  return {
+    distance:V.length(offset),
+    pan:V.dot(direction,listener.right),
+    doppler:(listener.soundSpeed+radial(listener.velocity))/(listener.soundSpeed+radial(velocity))
+  };
+}
 
 function createRadioBus(ctx, destination = ctx.destination) {
   const highpass=ctx.createBiquadFilter();
@@ -41,6 +57,8 @@ class SoundEngine {
     this.closingClick = null;
     this.recordedSource = null;
     this.radioClips = {};
+    this.fighterEngines = new Map();
+    this.engineWaves = new Map();
   }
 
   init() {
@@ -225,17 +243,17 @@ class SoundEngine {
     noise.stop(now + 0.12);
   }
 
-  playFighterShot(distance,pan) {
+  playFighterShot(distance,pan,doppler=1) {
     const ctx=this.ctx;
     const range=1200;
     if (!ctx || distance>=range) return;
 
-    const now=ctx.currentTime, duration=.10;
+    const now=ctx.currentTime, duration=.10/Math.sqrt(clamp(doppler,.5,2));
     const level=.70*(1-distance/range)/(1+(distance/310)**1.5);
     const source=ctx.createBufferSource();
     this.fighterNoise ??= this.createNoiseBuffer(.35,.018);
     source.buffer=this.fighterNoise;
-    source.playbackRate.value=.9+Math.random()*.2;
+    source.playbackRate.value=(.9+Math.random()*.2)*doppler;
 
     const filter=ctx.createBiquadFilter();
     filter.type='lowpass';
@@ -253,8 +271,67 @@ class SoundEngine {
       gain.disconnect();
       stereo.disconnect();
     };
-    source.start(now,Math.random()*.20);
+    source.start(now,Math.random()*Math.max(0,source.buffer.duration-duration*source.playbackRate.value));
     source.stop(now+duration);
+  }
+
+  startFighterEngine(key) {
+    const ctx=this.ctx, profile=FIGHTER_ENGINE_SOUND[key];
+    if (!this.engineWaves.has(key)) {
+      this.engineWaves.set(key,ctx.createPeriodicWave(
+        new Float32Array(profile.harmonics.length),Float32Array.from(profile.harmonics)));
+    }
+    const prop=ctx.createOscillator(), filter=ctx.createBiquadFilter();
+    const gain=ctx.createGain(), pan=ctx.createStereoPanner();
+    prop.setPeriodicWave(this.engineWaves.get(key));
+    prop.frequency.value=profile.pulse;
+    filter.type='lowpass';
+    filter.frequency.value=900;
+    gain.gain.value=0;
+    prop.connect(filter).connect(gain).connect(pan).connect(this.master);
+    prop.onended=()=>{
+      prop.disconnect();
+      filter.disconnect();
+      gain.disconnect();
+      pan.disconnect();
+    };
+    prop.start();
+    return {prop,filter,gain,pan,base:profile.pulse};
+  }
+
+  stopFighterEngine(id,engine) {
+    const now=this.ctx.currentTime;
+    engine.gain.gain.setTargetAtTime(0,now,.045);
+    engine.prop.stop(now+.24);
+    this.fighterEngines.delete(id);
+  }
+
+  stopFighterEngines() {
+    for (const [id,engine] of this.fighterEngines) this.stopFighterEngine(id,engine);
+  }
+
+  syncFighterEngines(contacts) {
+    if (!this.ctx) return;
+    const nearest=contacts.filter(a=>FIGHTER_ENGINE_SOUND[a.key] && a.distance<FIGHTER_ENGINE_RANGE)
+      .sort((a,b)=>a.distance-b.distance).slice(0,4);
+    const audible=new Set(nearest.map(a=>a.id)), now=this.ctx.currentTime;
+    for (const [id,engine] of this.fighterEngines) {
+      if (!audible.has(id)) this.stopFighterEngine(id,engine);
+    }
+    for (const {id,key,speed,distance,pan,doppler} of nearest) {
+      let engine=this.fighterEngines.get(id);
+      if (!engine) {
+        engine=this.startFighterEngine(key);
+        engine.prop.frequency.value=engine.base*doppler;
+        this.fighterEngines.set(id,engine);
+      }
+      const relativeRange=distance/FIGHTER_ENGINE_RANGE;
+      const level=.33*(1-relativeRange)/(1+(distance/240)**1.4);
+      engine.gain.gain.setTargetAtTime(level,now,.09);
+      engine.prop.frequency.setTargetAtTime(engine.base*doppler*clamp(.8+speed/800,.8,1.12),now,.055);
+      engine.filter.frequency.setTargetAtTime(lerp(1750,370,relativeRange),now,.12);
+      engine.pan.pan.setTargetAtTime(clamp(pan,-1,1),now,.055);
+    }
   }
 
   playFrameBlock() {

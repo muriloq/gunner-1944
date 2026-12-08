@@ -12,10 +12,10 @@ const STATION_DIAGRAM = [
   {side:0,plan:[80,100],profile:[17,142]}
 ];
 
-function drawStationDiagram(ctx,active,width,y,height,labels) {
-  const scale=Math.min(width<590?.81:1,Math.max(.58,(height-y-20)/172));
+function drawStationDiagram(ctx,active,width,y,height,labels,
+  scale=Math.min(width<590?.81:1,Math.max(.58,(height-y-20)/172)),x=width-14-160*scale) {
   ctx.save();
-  ctx.translate(width-14-160*scale,y);
+  ctx.translate(x,y);
   ctx.scale(scale,scale);
   ctx.fillStyle='rgba(7,19,13,.86)';
   ctx.fillRect(0,0,160,169);
@@ -140,6 +140,9 @@ function airspeedDial(ctx,ias,labels) {
   dialText(ctx,labels.airspeed,0,-14,8.5);
   dialText(ctx,'MPH',0,12,9);
   dialNeedle(ctx,angle(ias),38);
+  ctx.fillStyle='#0c100e';
+  ctx.fillRect(-13,19,26,12);
+  dialText(ctx,String(Math.round(ias)),0,25,11,'#ffd395');
 }
 
 function headingDial(ctx,yaw,labels) {
@@ -246,20 +249,21 @@ function instrumentFace(ctx,x,y,radius,paint) {
   ctx.restore();
 }
 
-function drawFlightInstruments(ctx,mission,width,labels) {
+function drawFlightInstruments(ctx,mission,width,labels,top=60,columns=4) {
   const {indicatedMph,verticalFpm,pitch,roll}=mission.flightInstruments;
-  const pack=Math.min(width-24,386), gap=4, radius=(pack-3*gap)/8, x=12;
-  const y=63+radius;
+  const pack=Math.min(width-24,386), gap=4, diameter=(pack-(columns-1)*gap)/columns, x=12;
+  const radius=diameter/2, rows=4/columns, height=rows*diameter+(rows-1)*gap+6;
+  const y=top+3+radius;
   ctx.save();
   ctx.fillStyle='rgba(10,17,13,.86)';
-  ctx.fillRect(x,60,pack,2*radius+6);
+  ctx.fillRect(x,top,pack,height);
   const draw=[
     c=>airspeedDial(c,indicatedMph,labels),
     c=>horizonDial(c,pitch,roll),
     c=>headingDial(c,mission.player.yaw,labels),
     c=>verticalDial(c,verticalFpm,labels)
   ];
-  draw.forEach((paint,i)=>instrumentFace(ctx,x+radius+i*(radius*2+gap),y,radius,paint));
+  draw.forEach((paint,i)=>instrumentFace(ctx,x+radius+(i%columns)*(diameter+gap),
+    y+Math.floor(i/columns)*(diameter+gap),radius,paint));
   ctx.restore();
-  return y+radius+3;
 }

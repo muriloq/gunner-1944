@@ -188,14 +188,14 @@ class Mission {
   constructor(cabin,sound,seed) {
     this.cabin=cabin; this.sound=sound; this.random=seededRandom(seed);
     this.jamRandom=seededRandom(seed ^ 0x6a09e667);
-    this.time=0; this.wave=0; this.nextWave=0; this.ammo=MAX_AMMO; this.kills=0; this.escortKills=0;
+    this.time=0; this.wave=0; this.nextWave=0; this.kills=0; this.escortKills=0;
     this.killPoints=0; this.hitPoints=0; this.integrity=100; this.shake=0; this.lastImpact=null;
     this.side=1; this.cross=null; this.command=[0,0]; this.viewCommand=[0,0]; this.warning=''; this.blockTone=false;
     this.guns=Object.fromEntries(GUN_POSTS.map(s => [s,{yaw:0,pitch:POST_REST_PITCH[s]??0,rangeYards:400,
-      yawRate:0,pitchRate:0,recoil:0,flash:0,belt:0,feedRemaining:0,cases:[],heat:0,overheated:false,jam:null}]));
-    this.nextPostCheck=0;
-    this.manualPostUntil=0;
-    this.fireCooldown=0; this.triggerHeld=false; this.bullets=[]; this.tracerRemnants=[]; this.effects=[]; this.groups=[]; this.sequence=0;
+      yawRate:0,pitchRate:0,recoil:0,flash:0,belt:0,feedRemaining:0,cases:[],heat:0,overheated:false,jam:null,
+      ammo:MAX_AMMO,cooldown:0,clearJamAt:0,ai:{command:[0,POST_REST_PITCH[s]??0],senseAt:0,reactAt:0,
+        target:null,pending:null,burst:0,rest:.2,error:[0,0]}}]));
+    this.triggerHeld=false; this.bullets=[]; this.tracerRemnants=[]; this.effects=[]; this.groups=[]; this.sequence=0;
     this.player=aircraft('player','B17G',[0,MISSION_ALTITUDE,0],0,86);
     this.flightInstruments=new FlightInstruments(this.player);
     this.wingmen=[
@@ -213,7 +213,8 @@ class Mission {
       e.mode='cover';
       e.hp=2;
     });
-    this.history=[]; this.demo={senseAt:0,reactAt:0,jamReturnAt:0,target:null,burst:0,rest:.2,error:[0,0]};
+    this.history=[];
+    this.crewRandom=seededRandom(seed ^ 0x3c6ef372);
     this.radio=[]; this.radioUntil=0;
     const radioRandom=seededRandom(seed ^ 0xbb67ae85);
     this.radioVariants={enemy:Math.floor(radioRandom()*ENEMY_CALLOUTS.length),
@@ -232,6 +233,8 @@ class Mission {
   get score() { return this.killPoints+this.hitPoints-this.lossPoints; }
 
   get bombers() { return [this.player,...this.wingmen.filter(a=>a.hp>0)]; }
+
+  get ammo() { return this.guns[this.side].ammo; }
 
   get enemies() { return this.groups.flatMap(g => g.members).filter(a => a.hp>0); }
 
@@ -375,11 +378,7 @@ class Mission {
     const tracer=a.rounds++%2===0;
     this.bullets.push({pos:from,previous:from,launch:from,vel:V.add(inherited,V.scale(scattered,FIGHTER_SHOT_SPEED)),
       team,life:1.35,owner:a.id,tracer});
-    const localMuzzle=inversePoint(modelMatrix(this.player),from);
-    const gun=this.guns[this.side], sight=this.cabin.sightLine(this.side,gun.yaw,gun.pitch);
-    const toSound=V.sub(localMuzzle,sight.eye);
-    const soundRight=V.unit(V.cross(sight.up??UP,sight.forward));
-    this.sound.playFighterShot(V.length(toSound),V.dot(V.unit(toSound),soundRight));
+    this.playGunAt(from,inherited);
     if (tracer) this.telemetry[escort?'escortTracers':'enemyTracers']++;
     a.cooldown=.098+this.random()*.05;
     if (--a.burst===0) a.burstRest=(escort?.48:.72)+this.random()*.65;
@@ -420,7 +419,8 @@ class Mission {
     const course=order?.heading ?? clamp(-player.pos[0]/2100,-radians(10),radians(10));
     const ahead=V.scale(direction(course,0),900);
     const target=[player.pos[0]+ahead[0],order?.altitude ?? MISSION_ALTITUDE,player.pos[2]+ahead[2]];
-    const speed=FLIGHT.B17G.cruise+(order?.frontal?4:0);
+    // The formation trades airspeed for a climb, and banks add drag.
+    const speed=FLIGHT.B17G.cruise+(order?.frontal?4:0)-player.climb*.95-20*(1-Math.cos(player.roll));
     fly(player,target,speed,dt,{bank:18,climb:2.6,descent:4.3});
     this.flightInstruments.update(player,dt);
 
@@ -533,59 +533,78 @@ class Mission {
     return V.add(V.add(g.target.pos,V.scale(g.target.vel,2)),offset);
   }
 
+  audioListener(root) {
+    const gun=this.guns[this.side], sight=this.cabin.sightLine(this.side,gun.yaw,gun.pitch);
+    return {
+      position:transform(root,sight.eye),
+      velocity:aircraftPointVelocity(this.player,sight.eye,root),
+      right:transform(root,V.unit(V.cross(sight.up??UP,sight.forward)),0),
+      soundSpeed:SEA_LEVEL_SOUND_SPEED*Math.sqrt(instrumentAir(this.player.pos[1]).temperatureRatio)
+    };
+  }
+
+  playGunAt(position,velocity,root=modelMatrix(this.player)) {
+    const {distance,pan,doppler}=spatialFlightAudio(position,velocity,this.audioListener(root));
+    this.sound.playFighterShot(distance,pan,doppler);
+  }
+
+  updateEnemyAudio() {
+    if (!this.sound.ctx) return;
+    const listener=this.audioListener(modelMatrix(this.player));
+    this.sound.syncFighterEngines(this.enemies.map(({id,key,pos,vel,speed})=>
+      ({id,key,speed,...spatialFlightAudio(pos,vel,listener)})));
+  }
+
   observeTrigger(wantsFire) {
     this.triggerHeld=wantsFire;
-    const active=this.guns[this.side];
-    if (!wantsFire && !this.cross && active.jam==='release') active.jam='switch';
+    const gun=this.guns[this.side];
+    if (!wantsFire && !this.cross && !gun.clearJamAt && gun.jam==='release') gun.jam='switch';
   }
 
-  beginCross(wantsFire = this.triggerHeld, to) {
-    if (this.cross || !this.integrity || to===this.side) return;
-    const manual=to===undefined;
-    if (manual) {
-      to=GUN_POSTS.find(side=>side!==this.side && this.guns[side].jam==='return') ??
-        GUN_POSTS[(GUN_POSTS.indexOf(this.side)+1)%GUN_POSTS.length];
-    }
-    const duration=crossDuration(this.side,to);
-    if (manual) this.manualPostUntil=this.time+duration+3;
+  nextPost() {
+    return GUN_POSTS.find(side=>side!==this.side && this.guns[side].jam==='return') ??
+      GUN_POSTS[(GUN_POSTS.indexOf(this.side)+1)%GUN_POSTS.length];
+  }
+
+  acquirePost(to) {
+    const gun=this.guns[to];
+    this.side=to;
+    this.command=[gun.yaw,gun.pitch];
+    this.viewCommand=this.command;
+    this.warning='';
+    this.blockTone=false;
+  }
+
+  selectPost(to,wantsFire=this.triggerHeld) {
+    if (this.cross || !this.integrity || to===this.side) return false;
     this.observeTrigger(wantsFire);
-    this.cross={from:this.side,to,duration,elapsed:0,command:this.viewCommand};
-    this.command=[0,POST_REST_PITCH[to]??0];
-    this.viewCommand=[0,0];
+    this.finishTransfer(this.side,to);
+    return true;
   }
 
-  automaticPost(wantsFire) {
-    if (this.cross || this.time<this.manualPostUntil || this.time<this.nextPostCheck) return;
-    this.nextPostCheck=this.time+.25;
-    const root=modelMatrix(this.player);
-    const threats=this.enemies.map(a=>{
-      const local=inversePoint(root,a.pos);
-      const relative=inversePoint(root,V.add(this.player.pos,V.sub(a.vel,this.player.vel)));
-      return {local,distance:V.length(local),relative};
-    }).filter(threat=>threat.distance<=950);
-    let best=this.side, bestScore=Infinity;
-    for (const side of GUN_POSTS) {
-      const duration=side===this.side ? 0 : crossDuration(this.side,side);
-      for (const threat of threats) {
-        const atPost=V.add(threat.local,V.scale(threat.relative,duration));
-        const current=postAngles(side,threat.local), future=postAngles(side,atPost);
-        const angular=Math.min(postAimRatio(side,future),postAimRatio(side,current)+(side===this.side?0:.25));
-        if (angular>1.3) continue;
-        const score=threat.distance+angular*125+(side===this.side?0:105);
-        if (score<bestScore) { best=side; bestScore=score; }
-      }
-    }
-    if (best!==this.side) this.beginCross(wantsFire,best);
+  finishTransfer(from,to) {
+    const leaving=this.guns[from], arriving=this.guns[to];
+    if (leaving.jam==='switch') leaving.jam='return';
+    if (arriving.jam==='return') arriving.jam=null;
+    this.acquirePost(to);
   }
 
-  advanceGun(dt,human) {
+  beginCross(wantsFire=this.triggerHeld,to=this.nextPost()) {
+    if (this.cross || !this.integrity || to===this.side) return;
+    this.observeTrigger(wantsFire);
+    this.cross={from:this.side,to,duration:crossDuration(this.side,to),elapsed:0,command:this.viewCommand};
+  }
+
+  advanceGun(dt,human,crew=false) {
     const sway = human ? [Math.sin(this.time*8.7)*.0023,Math.sin(this.time*6.3+.4)*.0031] : [0,0];
     for (const side of GUN_POSTS) {
       const g=this.guns[side], active=side===this.side && !this.cross;
-      if (!this.cross) {
+      if (!human || side!==this.side || !this.cross) {
         const [yawLimit,pitchLimit]=POST_LIMITS[side];
-        const yaw=active?this.command[0]+sway[0]:0;
-        const pitch=clamp(active?this.command[1]+sway[1]:POST_REST_PITCH[side]??0,...pitchLimit);
+        const command=active && (human || !crew) ? this.command :
+          crew ? g.ai.command : [0,POST_REST_PITCH[side]??0];
+        const yaw=command[0]+(active?sway[0]:0);
+        const pitch=clamp(command[1]+(active?sway[1]:0),...pitchLimit);
         if (isSperryPost(side)) {
           const nearest=g.yaw+wrapAngle(yaw-g.yaw);
           [g.yaw,g.yawRate]=steerAxis(g.yaw,g.yawRate,nearest,dt,[-Infinity,Infinity]);
@@ -594,6 +613,11 @@ class Mission {
           [g.yaw,g.yawRate]=steerAxis(g.yaw,g.yawRate,clamp(yaw,...yawLimit),dt,yawLimit);
         }
         [g.pitch,g.pitchRate]=steerAxis(g.pitch,g.pitchRate,pitch,dt,pitchLimit);
+      }
+      g.cooldown=Math.max(0,g.cooldown-dt);
+      if (g.clearJamAt && this.time>=g.clearJamAt) {
+        g.jam=null;
+        g.clearJamAt=0;
       }
       g.heat=Math.max(0,g.heat-dt*HEAT_LOSS_PER_SECOND);
       if (g.overheated && g.heat<=HEAT_READY) g.overheated=false;
@@ -607,47 +631,56 @@ class Mission {
       this.cross.elapsed+=dt;
       if (this.cross.elapsed+1e-8>=this.cross.duration/2) this.side=this.cross.to;
       if (this.cross.elapsed+1e-8>=this.cross.duration) {
-        const leaving=this.guns[this.cross.from], arriving=this.guns[this.cross.to];
-        if (leaving.jam==='switch') leaving.jam='return';
-        if (arriving.jam==='return') arriving.jam=null;
+        this.finishTransfer(this.cross.from,this.cross.to);
         this.cross=null;
       }
     }
-    this.fireCooldown=Math.max(0,this.fireCooldown-dt);
   }
 
-  firingLock(guns) {
-    if (this.cross) return 'TRAVA · TRAVESSIA';
-    const active=this.guns[this.side];
+  firingLock(guns,side,command,human) {
+    if (human && this.cross) return 'TRAVA · TRAVESSIA';
+    const active=this.guns[side];
     if (active.jam) return active.jam==='release'?JAM_RELEASE_LOCK:JAM_TRANSFER_LOCK;
     if (active.overheated) return OVERHEAT_LOCK;
-    if ((isWaistPost(this.side) && this.command[1]<WAIST_SILL_LIMIT) ||
+    if ((isWaistPost(side) && command[1]<WAIST_SILL_LIMIT) ||
         guns.every(gun=>this.cabin.blocked(gun))) return 'TRAVA · MOLDURA / FUSELAGEM';
-    if (!isSperryPost(this.side) && (postAimRatio(this.side,this.command)>=1 ||
-        postAimRatio(this.side,[active.yaw,active.pitch])>=.9997)) return 'TRAVA · BATENTE';
+    if (!isSperryPost(side) && (postAimRatio(side,command)>=1 ||
+        postAimRatio(side,[active.yaw,active.pitch])>=.9997)) return 'TRAVA · BATENTE';
     return '';
   }
 
-  trigger(wantsFire) {
-    this.observeTrigger(wantsFire);
-    const active=this.guns[this.side];
-    const stations=this.cabin.gunsAt(this.side);
+  crewBarrelClear(gun) {
+    const end=V.add(gun.muzzle,V.scale(gun.direction,DEFENSIVE_RANGE));
+    return !this.cabin.blocked(gun) && !this.cabin.structure.hit(gun.muzzle,end);
+  }
+
+  trigger(wantsFire,side=this.side,command=this.command,human=true) {
+    if (human) this.observeTrigger(wantsFire);
+    else if (!wantsFire) return;
+    const active=this.guns[side];
+    const stations=this.cabin.gunsAt(side);
     const guns=stations.map(station=>this.cabin.gun(station,active.yaw,active.pitch,active.recoil));
-    this.warning=this.firingLock(guns);
-    if (!wantsFire || !this.warning) this.blockTone=false;
-    if (!wantsFire || this.warning===OVERHEAT_LOCK || (active.jam && !this.cross)) return;
-    if (this.warning) {
-      if (!this.blockTone) {
+    const warning=this.firingLock(guns,side,command,human);
+    if (human) {
+      this.warning=warning;
+      if (!wantsFire || !warning) this.blockTone=false;
+    }
+    if (!wantsFire || warning) {
+      if (human && wantsFire && warning!==OVERHEAT_LOCK && (!active.jam || this.cross) && !this.blockTone) {
         this.telemetry.blocked++;
         this.sound.playFrameBlock();
         this.blockTone=true;
       }
       return;
     }
-    if (this.fireCooldown>0 || this.ammo<=0) return;
+    if (active.cooldown>0 || active.ammo<=0) return;
+    const barrels=guns.flatMap((gun,i)=>
+      (human ? guns.length===1 || !this.cabin.blocked(gun) : this.crewBarrelClear(gun)) ? [[i,gun]] : []);
+    if (!barrels.length) return;
     const jamChance=.0018+.018*active.heat**3;
-    if (this.jamRandom()<jamChance) {
+    if ((human?this.jamRandom():this.crewRandom())<jamChance) {
       active.jam='release';
+      if (!human) { active.clearJamAt=this.time+3; return; }
       this.warning=JAM_RELEASE_LOCK;
       this.telemetry.jams++;
       this.broadcast({en:'Gun jammed! Release, switch posts, then return!',
@@ -655,27 +688,32 @@ class Mission {
       return;
     }
     const root=modelMatrix(this.player);
-    for (const [i,gun] of guns.entries()) {
-      if (this.ammo<=0 || (guns.length>1 && this.cabin.blocked(gun))) continue;
+    for (const [i,gun] of barrels) {
+      if (active.ammo<=0) break;
       const from=transform(root,gun.muzzle), d=transform(root,gun.direction,0);
       const inherited=aircraftPointVelocity(this.player,gun.muzzle,root);
-      this.bullets.push({pos:from,previous:from,vel:V.add(inherited,V.scale(d,SHOT_SPEED)),team:'player',life:2.4,fresh:true});
+      this.bullets.push({pos:from,previous:from,vel:V.add(inherited,V.scale(d,SHOT_SPEED)),team:'player',station:side,life:2.4,fresh:true});
       active.belt++;
-      if (isWaistPost(this.side)) active.cases.push(spentCase(stations[i],gun,active.recoil,active.belt));
-      this.ammo--;
+      if (isWaistPost(side)) active.cases.push(spentCase(stations[i],gun,active.recoil,active.belt));
+      active.ammo--;
       this.telemetry.shots++;
     }
     active.feedRemaining=1;
     active.flash=.031; active.recoil=.035;
-    this.fireCooldown=SHOT_INTERVAL;
-    this.sound.playBrowningShot();
+    active.cooldown=SHOT_INTERVAL;
+    if (human) this.sound.playBrowningShot();
+    else {
+      const muzzle=barrels[0][1].muzzle;
+      this.playGunAt(transform(root,muzzle),aircraftPointVelocity(this.player,muzzle,root),root);
+    }
     active.heat=Math.min(1,active.heat+HEAT_PER_SHOT);
     if (active.heat>=1) {
       active.overheated=true;
+      if (!human) return;
       this.warning=OVERHEAT_LOCK;
-      const side={1:'boreste','-1':'bombordo',0:'cauda',[CHIN_POST]:'torre de queixo',
-        [DORSAL_POST]:'torre dorsal',[BALL_POST]:'torre ventral'}[this.side];
-      this.broadcast({en:'Gun overheated! Let it cool!',pt:`Browning de ${side} superaquecida. Aguarde esfriar.`},'overheat');
+      const stationName={1:'boreste','-1':'bombordo',0:'cauda',[CHIN_POST]:'torre de queixo',
+        [DORSAL_POST]:'torre dorsal',[BALL_POST]:'torre ventral'}[side];
+      this.broadcast({en:'Gun overheated! Let it cool!',pt:`Browning de ${stationName} superaquecida. Aguarde esfriar.`},'overheat');
     }
   }
 
@@ -765,72 +803,72 @@ class Mission {
     this.queueCall({en,pt,clips:[`kill-${variant}`]},true);
   }
 
-  demoInput(dt) {
-    const ai=this.demo, t=this.time;
+  crewInput(side,dt,root) {
+    const g=this.guns[side], ai=g.ai, t=this.time;
+    if (!g.ammo || g.jam || g.overheated) { ai.burst=0; return false; }
     ai.burst-=dt; ai.rest-=dt;
+    const [yawLimit,pitchLimit]=POST_LIMITS[side];
+    let muzzle, from, inherited, drag;
+    const solution=target=>{
+      if (!muzzle) {
+        muzzle=this.cabin.gun(this.cabin.get(side),g.yaw,g.pitch).muzzle;
+        from=transform(root,muzzle);
+        inherited=aircraftPointVelocity(this.player,muzzle,root);
+        drag=DRAG_AT_SEA_LEVEL*airDensityRatio(from[1]);
+      }
+      const observed=V.add(target.pos,V.scale(target.vel,(t-target.time)*.90));
+      const displacement=V.sub(observed,from), range=V.length(displacement);
+      if (range>DEFENSIVE_RANGE) return null;
+      const lead=leadVector(displacement,V.sub(target.vel,inherited),SHOT_SPEED,drag,inherited);
+      const angles=postAngles(side,inversePoint(root,V.add(this.player.pos,lead)));
+      const [yaw,pitch]=angles;
+      if (yaw<yawLimit[0] || yaw>yawLimit[1] || pitch<pitchLimit[0] || pitch>pitchLimit[1] ||
+          (!isSperryPost(side) && postAimRatio(side,angles)>=.9997)) return null;
+      return {angles,range};
+    };
     if (t>=ai.senseAt) {
-      ai.senseAt=t+.15+this.random()*.12;
+      ai.senseAt=t+.15+this.crewRandom()*.12;
       const frame=this.history.findLast(f=>f.time<=t-.23) || this.history[0];
-      const root=modelMatrix(this.player);
-      const possibilities=(frame?.targets || []).map(a=>{
-        const observed=V.add(a.pos,V.scale(a.vel,(t-a.time)*.90));
-        const displacement=V.sub(observed,this.player.pos);
-        const lead=leadVector(displacement,V.sub(a.vel,this.player.vel),SHOT_SPEED,
-          DRAG_AT_SEA_LEVEL*airDensityRatio(this.player.pos[1]),this.player.vel);
-        const angles=postAngles(this.side,inversePoint(root,V.add(this.player.pos,lead)));
-        const angular=postAimRatio(this.side,angles);
-        const delay=a.id===ai.pending?.id?-38:0;
-        return {...a,side:this.side,angular,merit:V.length(displacement)+angular*95+delay};
-      }).filter(a=>a.merit<850 && a.angular<1.2).sort((a,b)=>a.merit-b.merit);
-      const next=possibilities[0];
+      const stations=this.cabin.gunsAt(side);
+      let next, best=Infinity;
+      for (const contact of frame?.targets || []) {
+        if (contact.aircraft.hp<=0) continue;
+        const aim=solution(contact);
+        if (!aim) continue;
+        const [yaw,pitch]=aim.angles;
+        const travel=Math.hypot(wrapAngle(yaw-g.yaw)*Math.cos(pitch),pitch-g.pitch);
+        const score=aim.range*.15+travel*145-(contact.id===ai.pending?.id?20:0);
+        if (score>=best) continue;
+        const clear=stations.some(station=>this.crewBarrelClear(this.cabin.gun(station,yaw,pitch)));
+        if (clear) { next=contact; best=score; }
+      }
       if (next?.id!==ai.pending?.id) {
-        ai.pending=next;
-        ai.reactAt=t+.17+this.random()*.22;
-        ai.error=[(this.random()-.5)*.018,(this.random()-.5)*.014];
-      } else ai.pending=next;
+        ai.reactAt=t+.17+this.crewRandom()*.22;
+        ai.error=[(this.crewRandom()-.5)*.018,(this.crewRandom()-.5)*.014];
+        ai.burst=0;
+        ai.command=[g.yaw,g.pitch];
+      }
+      ai.pending=next;
     }
     if (t>=ai.reactAt) ai.target=ai.pending;
-    if (!this.cross) {
-      const jam=this.guns[this.side].jam;
-      if (jam==='release') {
-        ai.burst=0;
-        return false;
-      }
-      const returnTo=GUN_POSTS.find(side=>this.guns[side].jam==='return');
-      if (jam==='switch' || (returnTo!==undefined && t>=ai.jamReturnAt)) {
-        const to=jam==='switch'?GUN_POSTS.find(side=>side!==this.side):returnTo;
-        if (jam==='switch') ai.jamReturnAt=t+crossDuration(this.side,to)+1;
-        ai.burst=0;
-        this.beginCross(false,to);
-        return false;
-      }
-    }
     const a=ai.target;
-    if (!a || this.cross) {
-      if (!this.cross) this.command=[Math.sin(t*.7)*.20,(POST_REST_PITCH[this.side]??0)+Math.sin(t*.45)*.08];
+    const aim=a && a.aircraft.hp>0 ? solution(a) : null;
+    if (!aim || !ai.pending || ai.pending.id!==a.id) {
+      if (!ai.pending) {
+        ai.command=[Math.sin(t*.7+side)*.20,(POST_REST_PITCH[side]??0)+Math.sin(t*.45+side)*.08];
+      }
       return false;
     }
-    const side=this.side, g=this.guns[side], gun=this.cabin.gun(this.cabin.get(side),g.yaw,g.pitch);
-    if (a.side!==side) return false;
-    const root=modelMatrix(this.player);
-    const from=transform(root,gun.muzzle);
-    const observed=V.add(a.pos,V.scale(a.vel,(t-a.time)*.90));
-    const displacement=V.sub(observed,from);
-    const inherited=aircraftPointVelocity(this.player,gun.muzzle,root);
-    const lead=leadVector(displacement,V.sub(a.vel,inherited),SHOT_SPEED,
-      DRAG_AT_SEA_LEVEL*airDensityRatio(from[1]),inherited);
-    const [azimuth,elevation]=postAngles(side,inversePoint(root,V.add(this.player.pos,lead)));
-    const yaw=azimuth+ai.error[0]+Math.sin(t*6.7)*.004;
-    const pitch=elevation+ai.error[1]+Math.sin(t*4.3)*.004;
-    const [yawLimit,pitchLimit]=POST_LIMITS[side];
-    this.command=[clamp(yaw,...yawLimit),clamp(pitch,...pitchLimit)];
-    const range=V.length(displacement);
-    const aligned=Math.hypot(wrapAngle(yaw-g.yaw),pitch-g.pitch)<(range>DEFENSIVE_RANGE?.012:.029);
-    if (aligned && ai.burst<=0 && ai.rest<=0 && range<DEFENSIVE_RANGE) {
-      ai.burst=.18+this.random()*.69;
-      ai.rest=ai.burst+.26+this.random()*.55;
+    const yaw=aim.angles[0]+ai.error[0]+Math.sin(t*6.7)*.004;
+    const pitch=aim.angles[1]+ai.error[1]+Math.sin(t*4.3)*.004;
+    ai.command=[clamp(yaw,...yawLimit),clamp(pitch,...pitchLimit)];
+    const aligned=Math.hypot(wrapAngle(yaw-g.yaw),pitch-g.pitch)<.029;
+    if (!aligned || (!isSperryPost(side) && postAimRatio(side,ai.command)>=.9997)) return false;
+    if (ai.burst<=0 && ai.rest<=0) {
+      ai.burst=.18+this.crewRandom()*.69;
+      ai.rest=ai.burst+.26+this.crewRandom()*.55;
     }
-    return ai.burst>0 && aligned;
+    return ai.burst>0;
   }
 
   tick(dt,wantsFire,auto) {
@@ -839,15 +877,17 @@ class Mission {
     this.shake=Math.max(0,this.shake-dt*2.1);
     this.updateFlight(dt);
     if (!this.history.length || this.time-this.history.at(-1).time>.055) {
-      this.history.push({time:this.time,targets:this.enemies.map(e=>({id:e.id,pos:e.pos,vel:e.vel,time:this.time}))});
+      this.history.push({time:this.time,targets:this.enemies.map(e=>({id:e.id,aircraft:e,pos:e.pos,vel:e.vel,time:this.time}))});
       if (this.history.length>18) this.history.shift();
     }
-    const trigger=auto?this.demoInput(dt):wantsFire;
-    if (!this.cross && (isWaistPost(this.side) || this.side===0) && Math.abs(this.command[0])>=CROSS_LIMIT) this.beginCross(trigger);
-    this.automaticPost(trigger);
-    if (!this.cross) this.viewCommand=this.viewCommand.map((angle,i)=>approach(angle,this.command[i],radians(155)*dt));
-    this.advanceGun(dt,!auto);
-    this.trigger(trigger);
+    const root=modelMatrix(this.player);
+    const firingPosts=GUN_POSTS.filter(side=>(auto || side!==this.side) && this.crewInput(side,dt,root));
+    if (!auto && !this.cross) this.viewCommand=this.viewCommand.map((angle,i)=>approach(angle,this.command[i],radians(155)*dt));
+    this.advanceGun(dt,!auto,true);
+    if (!auto) this.trigger(wantsFire);
+    for (const side of firingPosts) {
+      if (auto || side!==this.side) this.trigger(true,side,this.guns[side].ai.command,false);
+    }
     this.updateProjectiles(dt);
     for (const e of this.effects) {
       e.age+=dt;

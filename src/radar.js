@@ -33,12 +33,11 @@ function radarMark(ctx,kind,x,y) {
   ctx.restore();
 }
 
-function drawRadar(ctx,mission,width,height,labels,bottom) {
+function drawRadar(ctx,mission,x,y,scale,labels) {
   const panelWidth=254, panelHeight=170;
-  const scale=Math.min(1,width/540,Math.max(.64,(height-195-bottom)/panelHeight));
   const rx=108, ry=39, cx=panelWidth/2, cy=81;
   ctx.save();
-  ctx.translate(12,height-bottom-panelHeight*scale);
+  ctx.translate(x,y);
   ctx.scale(scale,scale);
   ctx.textAlign='left';
   ctx.textBaseline='alphabetic';
