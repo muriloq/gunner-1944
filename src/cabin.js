@@ -2,6 +2,7 @@ const GUN_LIMIT = radians(20);
 const WAIST_SILL_LIMIT = radians(-13);
 const CROSS_LIMIT = radians(58);
 const CROSS_TIME = 2;
+const FADE_CROSS_TIME = 1;
 const SHOT_INTERVAL = .083;
 const BELT_FEED_TIME = .058;
 const CASE_LIFETIME = 1.2;
@@ -37,6 +38,7 @@ const POST_LIMITS = {
 };
 const POST_HEADING = {1:Math.PI/2,'-1':-Math.PI/2,0:Math.PI,[CHIN_POST]:0,[DORSAL_POST]:0,[BALL_POST]:0};
 const isWaistPost = side => Math.abs(side)===1;
+const crossDuration = (from,to) => isWaistPost(from) && isWaistPost(to) ? CROSS_TIME : FADE_CROSS_TIME;
 const isSperryPost = side => SPERRY_POSTS.includes(side);
 const exteriorSperryPart = name=>/^Exterior(?:Gun_(Dorsal|Ball)_|_turret_(-4\.9852|-0\.9064)$)/.test(name);
 

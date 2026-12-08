@@ -99,10 +99,10 @@ class V7Renderer {
       `precision mediump float;
        varying vec2 screen;
        uniform vec3 forward, right, up;
-       uniform float aspect, time;
+       uniform float aspect, time, halfView;
        uniform bool crt, hangar;
        void main(){
-         vec3 d=normalize(forward+.57735*(screen.x*aspect*right+screen.y*up));
+         vec3 d=normalize(forward+halfView*(screen.x*aspect*right+screen.y*up));
          vec3 c=mix(vec3(.73,.78,.75),vec3(.23,.43,.61),smoothstep(-.18,.7,d.y));
          if(d.y<-.08){
            vec2 p=d.xz/max(.08,-d.y)*1.9+vec2(0.,time*.08);
@@ -117,7 +117,7 @@ class V7Renderer {
     this.a = Object.fromEntries(['position','normal','uv'].map(k => [k,gl.getAttribLocation(this.program,k)]));
     this.u = Object.fromEntries(['vp','world','eye','color','emissive','tex','textured','crt','paint','glass'].map(k => [k,gl.getUniformLocation(this.program,k)]));
     this.skyA = gl.getAttribLocation(this.skyProgram, 'p');
-    this.skyU = Object.fromEntries(['forward','right','up','aspect','time','crt','hangar'].map(k => [k,gl.getUniformLocation(this.skyProgram,k)]));
+    this.skyU = Object.fromEntries(['forward','right','up','aspect','time','halfView','crt','hangar'].map(k => [k,gl.getUniformLocation(this.skyProgram,k)]));
     this.skyTriangle = this.buffer(new Float32Array([-1,-1,3,-1,-1,3]));
     this.assets = {};
     this.decal = this.labelTexture();
@@ -311,15 +311,16 @@ class V7Renderer {
     gl.disable(gl.DEPTH_TEST);
     gl.useProgram(this.skyProgram);
     const right = V.unit(V.cross(up,forward)), vertical = V.cross(forward,right);
-    const u = this.skyU;
+    const u = this.skyU, fov=hangar?HANGAR_FOV:FOV;
     gl.uniform3fv(u.forward,forward); gl.uniform3fv(u.right,right); gl.uniform3fv(u.up,vertical);
     gl.uniform1f(u.aspect,w/h); gl.uniform1f(u.time,time); gl.uniform1i(u.crt,crt); gl.uniform1i(u.hangar,hangar);
+    gl.uniform1f(u.halfView,Math.tan(fov/2));
     this.attribute(this.skyA,this.skyTriangle,2);
     gl.drawArrays(gl.TRIANGLES,0,3);
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LEQUAL);
     gl.useProgram(this.program);
-    const vp = this.vp = multiply(projection(w/h),viewMatrix(eye,forward,up));
+    const vp = this.vp = multiply(projection(w/h,fov),viewMatrix(eye,forward,up));
     gl.uniformMatrix4fv(this.u.vp,false,vp);
     gl.uniform3fv(this.u.eye,eye);
     gl.uniform1i(this.u.crt,crt);

@@ -57,6 +57,7 @@ function aircraft(id,key,pos,yaw,speed) {
 // All steering modes use the same bank, roll, load-factor and power envelope.
 function fly(a,goal,speed,dt,limits = {}) {
   a.previousAttitude=[a.yaw,a.pitch,a.roll];
+  a.attitudeDt=dt;
   const p = FLIGHT[a.key], height = a.pos[1], offset=V.sub(goal,a.pos);
   const headingError = wrapAngle(Math.atan2(offset[0],offset[2])-a.yaw);
   const vmax = altitudeValue(p.speed,height);
@@ -116,6 +117,13 @@ function modelMatrix(a,position = a.pos) {
 
 function previousModelMatrix(a) {
   return attitude(...(a.previousAttitude || [a.yaw,a.pitch,a.roll]),a.previous);
+}
+
+function aircraftPointVelocity(a,point,root) {
+  if (!a.attitudeDt) return a.vel;
+  const previousPose=attitude(...a.previousAttitude,[0,0,0]);
+  const rotation=V.sub(transform(root,point,0),transform(previousPose,point,0));
+  return V.add(a.vel,V.scale(rotation,1/a.attitudeDt));
 }
 
 function formationOffset(heading,offset) {
@@ -189,6 +197,7 @@ class Mission {
     this.manualPostUntil=0;
     this.fireCooldown=0; this.triggerHeld=false; this.bullets=[]; this.tracerRemnants=[]; this.effects=[]; this.groups=[]; this.sequence=0;
     this.player=aircraft('player','B17G',[0,MISSION_ALTITUDE,0],0,86);
+    this.flightInstruments=new FlightInstruments(this.player);
     this.wingmen=[
       aircraft('wing','B24J',[-70,MISSION_ALTITUDE-9,-59],0,86),
       aircraft('wing-high','B17G',[73,MISSION_ALTITUDE+13,-76],0,86)
@@ -197,7 +206,6 @@ class Mission {
     this.wingmen[1].slot=[73,13,-76];
     for (const bomber of this.wingmen) bomber.hp=100;
     this.evasion={order:null,next:0,count:0};
-    this.verticalIndication=0;
     this.escorts=[aircraft('mustang','P51D',[-84,MISSION_ALTITUDE+38,-67],.03,115),
       aircraft('spitfire','SPITFIRE',[115,MISSION_ALTITUDE+48,-45],-.03,115)];
     this.escorts.forEach((e,i) => {
@@ -350,7 +358,8 @@ class Mission {
     const escort=team==='escort';
     if (a.cooldown>0 || distance>(escort?600:525) || distance<50) return;
     const drag=DRAG_AT_SEA_LEVEL*airDensityRatio(from[1]);
-    const aim=V.unit(leadVector(d,V.sub(target.vel,a.vel),FIGHTER_SHOT_SPEED,drag,a.vel));
+    const inherited=aircraftPointVelocity(a,muzzle,matrix);
+    const aim=V.unit(leadVector(d,V.sub(target.vel,inherited),FIGHTER_SHOT_SPEED,drag,inherited));
     const forward=direction(a.yaw,a.pitch);
     if (V.dot(aim,forward)<Math.cos(radians(escort?13:12))) return;
     if (!a.burst) {
@@ -364,8 +373,13 @@ class Mission {
     const bore=V.unit(V.mix(forward,aim,escort?.89:.83));
     const scattered=V.unit(V.add(bore,transform(matrix,spread,0)));
     const tracer=a.rounds++%2===0;
-    this.bullets.push({pos:from,previous:from,launch:from,vel:V.add(a.vel,V.scale(scattered,FIGHTER_SHOT_SPEED)),
-      team,life:1.35,owner:a.id,tracer,drag});
+    this.bullets.push({pos:from,previous:from,launch:from,vel:V.add(inherited,V.scale(scattered,FIGHTER_SHOT_SPEED)),
+      team,life:1.35,owner:a.id,tracer});
+    const localMuzzle=inversePoint(modelMatrix(this.player),from);
+    const gun=this.guns[this.side], sight=this.cabin.sightLine(this.side,gun.yaw,gun.pitch);
+    const toSound=V.sub(localMuzzle,sight.eye);
+    const soundRight=V.unit(V.cross(sight.up??UP,sight.forward));
+    this.sound.playFighterShot(V.length(toSound),V.dot(V.unit(toSound),soundRight));
     if (tracer) this.telemetry[escort?'escortTracers':'enemyTracers']++;
     a.cooldown=.098+this.random()*.05;
     if (--a.burst===0) a.burstRest=(escort?.48:.72)+this.random()*.65;
@@ -408,7 +422,7 @@ class Mission {
     const target=[player.pos[0]+ahead[0],order?.altitude ?? MISSION_ALTITUDE,player.pos[2]+ahead[2]];
     const speed=FLIGHT.B17G.cruise+(order?.frontal?4:0);
     fly(player,target,speed,dt,{bank:18,climb:2.6,descent:4.3});
-    this.verticalIndication=lerp(this.verticalIndication,player.climb,1-Math.exp(-dt/.70));
+    this.flightInstruments.update(player,dt);
 
     for (const wing of this.wingmen) {
       if (wing.hp<=0) continue;
@@ -527,13 +541,15 @@ class Mission {
 
   beginCross(wantsFire = this.triggerHeld, to) {
     if (this.cross || !this.integrity || to===this.side) return;
-    if (to===undefined) {
+    const manual=to===undefined;
+    if (manual) {
       to=GUN_POSTS.find(side=>side!==this.side && this.guns[side].jam==='return') ??
         GUN_POSTS[(GUN_POSTS.indexOf(this.side)+1)%GUN_POSTS.length];
-      this.manualPostUntil=this.time+CROSS_TIME+3;
     }
+    const duration=crossDuration(this.side,to);
+    if (manual) this.manualPostUntil=this.time+duration+3;
     this.observeTrigger(wantsFire);
-    this.cross={from:this.side,to,elapsed:0,command:this.viewCommand};
+    this.cross={from:this.side,to,duration,elapsed:0,command:this.viewCommand};
     this.command=[0,POST_REST_PITCH[to]??0];
     this.viewCommand=[0,0];
   }
@@ -545,12 +561,13 @@ class Mission {
     const threats=this.enemies.map(a=>{
       const local=inversePoint(root,a.pos);
       const relative=inversePoint(root,V.add(this.player.pos,V.sub(a.vel,this.player.vel)));
-      return {local,distance:V.length(local),afterTransfer:V.add(local,V.scale(relative,CROSS_TIME))};
+      return {local,distance:V.length(local),relative};
     }).filter(threat=>threat.distance<=950);
     let best=this.side, bestScore=Infinity;
     for (const side of GUN_POSTS) {
+      const duration=side===this.side ? 0 : crossDuration(this.side,side);
       for (const threat of threats) {
-        const atPost=side===this.side ? threat.local : threat.afterTransfer;
+        const atPost=V.add(threat.local,V.scale(threat.relative,duration));
         const current=postAngles(side,threat.local), future=postAngles(side,atPost);
         const angular=Math.min(postAimRatio(side,future),postAimRatio(side,current)+(side===this.side?0:.25));
         if (angular>1.3) continue;
@@ -588,8 +605,8 @@ class Mission {
     }
     if (this.cross) {
       this.cross.elapsed+=dt;
-      if (this.cross.elapsed+1e-8>=CROSS_TIME/2) this.side=this.cross.to;
-      if (this.cross.elapsed+1e-8>=CROSS_TIME) {
+      if (this.cross.elapsed+1e-8>=this.cross.duration/2) this.side=this.cross.to;
+      if (this.cross.elapsed+1e-8>=this.cross.duration) {
         const leaving=this.guns[this.cross.from], arriving=this.guns[this.cross.to];
         if (leaving.jam==='switch') leaving.jam='return';
         if (arriving.jam==='return') arriving.jam=null;
@@ -641,8 +658,8 @@ class Mission {
     for (const [i,gun] of guns.entries()) {
       if (this.ammo<=0 || (guns.length>1 && this.cabin.blocked(gun))) continue;
       const from=transform(root,gun.muzzle), d=transform(root,gun.direction,0);
-      const drag=DRAG_AT_SEA_LEVEL*airDensityRatio(from[1]);
-      this.bullets.push({pos:from,previous:from,vel:V.add(this.player.vel,V.scale(d,SHOT_SPEED)),team:'player',life:2.4,drag,fresh:true});
+      const inherited=aircraftPointVelocity(this.player,gun.muzzle,root);
+      this.bullets.push({pos:from,previous:from,vel:V.add(inherited,V.scale(d,SHOT_SPEED)),team:'player',life:2.4,fresh:true});
       active.belt++;
       if (isWaistPost(this.side)) active.cases.push(spentCase(stations[i],gun,active.recoil,active.belt));
       this.ammo--;
@@ -677,7 +694,7 @@ class Mission {
     for (const b of this.bullets) {
       if (b.life<=0) continue;
       const from=b.pos, velocity=V.add(b.vel,[0,-.5*G*dt,0]);
-      const drag=b.drag ?? DRAG_AT_SEA_LEVEL*airDensityRatio(from[1]);
+      const drag=DRAG_AT_SEA_LEVEL*airDensityRatio(from[1]+velocity[1]*dt*.5);
       const rate=drag*V.length(velocity), decay=rate*dt;
       const to=V.add(from,V.scale(velocity,rate>0?Math.log1p(decay)/rate:dt));
       b.vel=V.add(V.scale(velocity,1/(1+decay)),[0,-.5*G*dt,0]);
@@ -781,9 +798,10 @@ class Mission {
       }
       const returnTo=GUN_POSTS.find(side=>this.guns[side].jam==='return');
       if (jam==='switch' || (returnTo!==undefined && t>=ai.jamReturnAt)) {
-        if (jam==='switch') ai.jamReturnAt=t+CROSS_TIME+1;
+        const to=jam==='switch'?GUN_POSTS.find(side=>side!==this.side):returnTo;
+        if (jam==='switch') ai.jamReturnAt=t+crossDuration(this.side,to)+1;
         ai.burst=0;
-        this.beginCross(false,jam==='switch'?GUN_POSTS.find(side=>side!==this.side):returnTo);
+        this.beginCross(false,to);
         return false;
       }
     }
@@ -798,8 +816,9 @@ class Mission {
     const from=transform(root,gun.muzzle);
     const observed=V.add(a.pos,V.scale(a.vel,(t-a.time)*.90));
     const displacement=V.sub(observed,from);
-    const lead=leadVector(displacement,V.sub(a.vel,this.player.vel),SHOT_SPEED,
-      DRAG_AT_SEA_LEVEL*airDensityRatio(from[1]),this.player.vel);
+    const inherited=aircraftPointVelocity(this.player,gun.muzzle,root);
+    const lead=leadVector(displacement,V.sub(a.vel,inherited),SHOT_SPEED,
+      DRAG_AT_SEA_LEVEL*airDensityRatio(from[1]),inherited);
     const [azimuth,elevation]=postAngles(side,inversePoint(root,V.add(this.player.pos,lead)));
     const yaw=azimuth+ai.error[0]+Math.sin(t*6.7)*.004;
     const pitch=elevation+ai.error[1]+Math.sin(t*4.3)*.004;

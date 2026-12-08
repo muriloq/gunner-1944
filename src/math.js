@@ -76,9 +76,10 @@ function viewMatrix(eye, forward, up) {
     [right[2], vertical[2], back[2]], [-V.dot(right, eye), -V.dot(vertical, eye), -V.dot(back, eye)]);
 }
 
-const FOV = radians(60);
-function projection(aspect) {
-  const f = 1 / Math.tan(FOV/2), near = .035, far = 6500;
+const FOV = radians(50);
+const HANGAR_FOV = radians(60);
+function projection(aspect,fov=FOV) {
+  const f = 1 / Math.tan(fov/2), near = .035, far = 6500;
   return new Float32Array([f/aspect,0,0,0, 0,f,0,0, 0,0,(far+near)/(near-far),-1, 0,0,2*far*near/(near-far),0]);
 }
 

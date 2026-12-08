@@ -11,7 +11,8 @@ CORE = r"""() => {
   const g=positionFiring, c=g.cabin, r=g.renderer;
   const check=(ok,message)=>{if(!ok)throw Error(message);};
   const close=(a,b,tol=1e-6)=>Math.abs(a-b)<tol;
-  const sounds={alert:0,shot:0,impact:0,lines:[],playFrameBlock(){this.alert++},
+  const sounds={alert:0,shot:0,impact:0,lines:[],fighterShots:[],playFrameBlock(){this.alert++},
+    playFighterShot(distance,pan){this.fighterShots.push({distance,pan});},
     playBrowningShot(){this.shot++},playExplosion(){this.impact++},radioCall(s){this.lines.push(s)}};
   const setAim=(m,yaw,pitch)=>{
     const a=m.guns[m.side];
@@ -370,8 +371,8 @@ CORE = r"""() => {
   tail.groups=[{members:[behind]}];
   tail.automaticPost(false);
   check(tail.cross?.to===0,'enemy directly aft selects the Cheyenne');
-  for(let i=0;i<CROSS_TIME/STEP;i++) tail.advanceGun(STEP,false);
-  check(!tail.cross && tail.side===0,'transfer into the Cheyenne takes two seconds');
+  for(let i=0;i<1/STEP;i++) tail.advanceGun(STEP,false);
+  check(!tail.cross && tail.side===0,'transfer into the Cheyenne takes one second');
   tail.trigger(true);
   check(tail.ammo===598 && tail.bullets.length===2 && tail.bullets.every(b=>b.vel[2]<0) &&
     V.length(V.sub(tail.bullets[0].pos,tail.bullets[1].pos))>.20,'separate aft-facing muzzles');
@@ -383,13 +384,40 @@ CORE = r"""() => {
   check(tail.bullets.length===2 && V.length(tail.bullets[0].vel)<launchSpeed &&
     tail.bullets[0].pos[1]<start[1] && V.length(V.sub(tail.bullets[0].pos,start))<launchSpeed*.5,
     'rounds slow through the air and fall under gravity');
+  const maneuverShot=new Mission(c,sounds,777);
+  maneuverShot.jamRandom=()=>1;
+  maneuverShot.side=0;
+  const movingPlane=maneuverShot.player;
+  const oldPose=modelMatrix(movingPlane);
+  fly(movingPlane,V.add(movingPlane.pos,[400,-20,900]),95,STEP);
+  const pose=modelMatrix(movingPlane);
+  const movingGun=c.gun(c.get(0),0,POST_REST_PITCH[0]??0,0);
+  maneuverShot.trigger(true);
+  const [maneuverRound]=maneuverShot.bullets;
+  const expectedMuzzle=transform(pose,movingGun.muzzle);
+  const expectedMotion=V.add(movingPlane.vel,V.scale(V.sub(
+    transform(pose,movingGun.muzzle,0),transform(oldPose,movingGun.muzzle,0)),1/STEP));
+  const inheritedMotion=V.sub(maneuverRound.vel,transform(pose,V.scale(movingGun.direction,SHOT_SPEED),0));
+  check(close(V.length(V.sub(maneuverRound.pos,expectedMuzzle)),0) &&
+    close(V.length(V.sub(inheritedMotion,expectedMotion)),0) &&
+    V.length(V.sub(inheritedMotion,movingPlane.vel))>.1 &&
+    movingPlane.vel[1]<0,'a round launched during a bank and dive inherits motion at the muzzle');
+  const dragProbe=new Mission(c,sounds,777);
+  const probe={pos:[1000,3000,0],vel:[0,30,100],life:1,team:'player'};
+  dragProbe.bullets=[probe];
+  dragProbe.updateProjectiles(STEP);
+  const lowerSpeed=V.length(probe.vel);
+  Object.assign(probe,{pos:[1000,6000,0],vel:[0,30,100]});
+  dragProbe.updateProjectiles(STEP);
+  check(lowerSpeed<V.length(probe.vel),'the same in-flight round loses more speed in denser air');
   for (const side of [1,-1]) {
     const flanker=aircraft('flank','BF109',V.add(tail.player.pos,[side*300,0,0]),0,tail.player.speed);
     tail.groups=[{members:[flanker]}];
     tail.time+=.5;
     tail.automaticPost(false);
     check(tail.cross?.to===side,'automatic traverse selects flank '+side);
-    for(let i=0;i<CROSS_TIME/STEP;i++) tail.advanceGun(STEP,false);
+    const duration=tail.cross.duration;
+    for(let i=0;i<duration/STEP;i++) tail.advanceGun(STEP,false);
   }
 
   const chin=new Mission(c,sounds,777);
@@ -398,11 +426,11 @@ CORE = r"""() => {
   chin.groups=[{members:[headOn]}];
   chin.automaticPost(false);
   check(chin.cross?.to===CHIN_POST,'fighter ahead selects the Bendix');
-  for(let i=0;i<CROSS_TIME/STEP-1;i++) chin.advanceGun(STEP,false);
+  for(let i=0;i<1/STEP-1;i++) chin.advanceGun(STEP,false);
   chin.trigger(true);
-  check(chin.ammo===600,'Bendix transfer blocks fire until two seconds');
+  check(chin.ammo===600,'Bendix transfer blocks fire until one second');
   chin.advanceGun(STEP,false);
-  check(!chin.cross && chin.side===CHIN_POST,'transfer into the Bendix takes two seconds');
+  check(!chin.cross && chin.side===CHIN_POST,'transfer into the Bendix takes one second');
   const chinGun=setAim(chin,19,-8);
   const chinBarrels=c.chin.map(post=>c.gun(post,chinGun.yaw,chinGun.pitch));
   const chinSight=c.sightLine(CHIN_POST,chinGun.yaw,chinGun.pitch);
@@ -428,7 +456,7 @@ CORE = r"""() => {
     turret.groups=[{members:[target]}];
     turret.automaticPost(false);
     check(turret.cross?.to===side,'vertical contact selects the correct Sperry');
-    for(let i=0;i<CROSS_TIME/STEP;i++) turret.advanceGun(STEP,false);
+    for(let i=0;i<1/STEP;i++) turret.advanceGun(STEP,false);
     turret.trigger(true);
     check(turret.side===side && turret.ammo===598 && turret.bullets.length===2 &&
       turret.bullets.every(b=>upper?b.vel[1]>0:b.vel[1]<0),'both Sperry guns point into their assigned hemisphere');
@@ -529,6 +557,11 @@ CORE = r"""() => {
     points.hitPoints===75 && points.lossPoints===300 && points.score===75,'score breakdown');
 
   const e=new Mission(c,sounds,777);
+  const instruments=e.flightInstruments;
+  const cruiseIndicated=instruments.indicatedMph;
+  check(close(pitotAirspeed(86,instrumentAir(0)),86/.44704) &&
+    cruiseIndicated<86/.44704 && instruments.verticalFpm===0 &&
+    instruments.pitch===0 && instruments.roll===0,'instruments start at altitude-adjusted level cruise');
   e.groups=[];
   for(let i=0;i<600;i++)e.flyBomberElement(STEP);
   check(e.evasion.count===0 && Math.abs(e.player.roll)<1e-7,'quiet formation holds course');
@@ -536,6 +569,8 @@ CORE = r"""() => {
     Math.atan2(-150,-680),155);
   e.groups=[{stage:'attack',members:[attack],tactic:'head-on',target:e.player}];
   let peakBank=0, steepest=0, formationError=0, minSpacing=Infinity;
+  let maxIndicated=cruiseIndicated, lowestVsi=0, highestVsi=0, descentLag=false;
+  let noseDown=false, noseUp=false, bankIndicated=false;
   const startAltitude=e.player.pos[1];
   for(let i=0;i<55/STEP;i++) {
     e.time+=STEP;
@@ -543,6 +578,17 @@ CORE = r"""() => {
     if(e.evasion.count) e.groups=[];
     peakBank=Math.max(peakBank,Math.abs(e.player.roll));
     steepest=Math.min(steepest,e.player.climb);
+    maxIndicated=Math.max(maxIndicated,instruments.indicatedMph);
+    lowestVsi=Math.min(lowestVsi,instruments.verticalFpm);
+    highestVsi=Math.max(highestVsi,instruments.verticalFpm);
+    noseDown ||= instruments.pitch<radians(-2);
+    noseUp ||= instruments.pitch>radians(1);
+    bankIndicated ||= Math.abs(instruments.roll)>radians(12);
+    if (e.player.climb< -2 && e.time<1) {
+      descentLag ||= instruments.verticalFpm<0 &&
+        Math.abs(instruments.verticalFpm)<.5*Math.abs(e.player.climb*FEET_PER_MINUTE);
+    }
+    check(instruments.pitch===e.player.pitch && instruments.roll===e.player.roll,'horizon follows bomber attitude');
     for (const wing of e.wingmen) {
       const p=V.add(e.player.pos,formationOffset(e.player.yaw,wing.slot));
       formationError=Math.max(formationError,V.length(V.sub(p,wing.pos)));
@@ -555,8 +601,13 @@ CORE = r"""() => {
   check(Math.abs(e.player.yaw)<radians(10) && Math.abs(e.player.pos[1]-startAltitude)<1.5,
     'bomber regains route and altitude');
   check(formationError<38 && minSpacing>63,'evasive formation spacing');
+  check(noseDown && noseUp && bankIndicated,'horizon shows bank, dive and climb');
+  check(maxIndicated>cruiseIndicated+5 && Math.abs(instruments.indicatedMph-cruiseIndicated)<.1,
+    'indicated airspeed increases in the dive and returns to cruise');
+  check(descentLag && lowestVsi< -700 && highestVsi>400 && Math.abs(instruments.verticalFpm)<5,
+    'variometer lags, registers both descent and climb, and returns to zero');
 
-  const demo=new Mission(c,sounds,777), modes=new Set(), targets=new Set();
+  const demo=new Mission(c,sounds,281), modes=new Set(), targets=new Set();
   let enemyTracers=0, escortTracers=0, chinRounds=0, ballRounds=0;
   for(let i=0;i<120*540 && demo.integrity;i++) {
     const shots=demo.telemetry.shots;
@@ -568,7 +619,8 @@ CORE = r"""() => {
     enemyTracers=demo.telemetry.enemyTracers;
     escortTracers=demo.telemetry.escortTracers;
   }
-  check(demo.kills>0 && demo.escortKills>0 && demo.telemetry.playerHits>0 && demo.telemetry.missed>0,'demo hits and misses');
+  check(demo.kills>0 && demo.escortKills>0 && demo.telemetry.playerHits>0 && demo.telemetry.missed>0,
+    'demo hits and misses '+JSON.stringify({kills:demo.kills,escortKills:demo.escortKills,...demo.telemetry}));
   check(chinRounds>0,'demo fires the Bendix during normal play');
   check(ballRounds>0,'demo fires the ventral Sperry during normal play');
   check(demo.wave>=4 && modes.size===3,'progressive groups and escort state changes');
@@ -581,6 +633,8 @@ CORE = r"""() => {
   g.crt=false;
   g.start(false);
   const m=g.mission, base=m.player.pos;
+  const fighterSounds=[];
+  m.sound={...sounds,playFighterShot(distance,pan){fighterSounds.push({distance,pan});}};
   const dot=(x,y,z)=>V.add(base,[x,y,z]);
   const inbound=aircraft('tracer-enemy','BF109',dot(150,0,8),-Math.PI/2,148);
   const outbound=aircraft('tracer-escort','P51D',dot(72,3,-9),Math.PI/2,148);
@@ -588,6 +642,10 @@ CORE = r"""() => {
   const targetB=aircraft('aim-b','FW190',dot(230,3,-9),0,0);
   m.pilotShot(inbound,targetA,'enemy');
   m.pilotShot(outbound,targetB,'escort');
+  check(fighterSounds.length===2 && fighterSounds[0].distance>fighterSounds[1].distance &&
+    fighterSounds.every(shot=>Number.isFinite(shot.pan) && Math.abs(shot.pan)<=1),
+    'one spatial sound per enemy and escort shot');
+  m.sound=g.sound;
   m.updateProjectiles(.08);
   g.render();
   const gl=r.gl, pixels=new Uint8Array(g.canvas.width*g.canvas.height*4);
@@ -602,19 +660,40 @@ CORE = r"""() => {
   const hudText=[];
   const fill=g.ctx.fillText.bind(g.ctx);
   g.ctx.fillText=(text,...args)=>{hudText.push(text);fill(text,...args);};
-  m.player.speed=95; m.player.yaw=radians(-21); m.verticalIndication=-3.1;
+  m.player.yaw=radians(-21);
   g.render();
   g.ctx.fillText=fill;
   check(hudText.includes('PONTOS 0'),'live score on HUD');
-  check(['AIR SPEED','MPH','339° T','1000 FT/MIN','RADS','1 / 2 / 3','CALOR BOR.','CALOR BOM.','CALOR CAUDA',
-    'CALOR NARIZ','CALOR SUP.','CALOR INF.','PLANTA','PERFIL'].every(label=>hudText.includes(label)),
-    'drawn dials, units and reticle scale');
+  check(['VEL. IND.','MPH','339° T','1000 PÉS/MIN','RADS','1 / 2 / 3','CALOR BOR','CALOR BOM','CALOR CAU',
+    'CALOR NAR','CALOR SUP','CALOR INF','PLANTA','PERFIL','RADAR','1 km','INIMIGO','CAÇA AL.','BOMB. AL.']
+    .every(label=>hudText.includes(label)), 'Portuguese HUD, radar legend, instruments and reticle');
+  const plane={pos:[10,1000,20],yaw:radians(90)};
+  const above=radarPlot(plane,{pos:[510,1450,20]},108,39);
+  const below=radarPlot(plane,{pos:[10,550,-480]},108,39);
+  const edge=radarPlot(plane,{pos:[1010,1450,20]},108,39);
+  const distant=radarPlot(plane,{pos:[1011,1000,20]},108,39);
+  check(close(above.x,0) && close(above.y,-19.5) && above.lift>0 &&
+    close(below.x,54) && close(below.y,0) && below.lift<0 && close(edge.y,-39) && distant===null,
+    'radar plots bearing and signed altitude within one kilometer horizontally');
+  $('language-control').click();
+  check(document.title==='B-17 Gunner 1944' && document.documentElement.lang==='en' &&
+    $('btn-demo').textContent==='AI DEMO [A]' && $('touch-switch').textContent.includes('SWITCH STATION'),
+    'English interface and game name');
+  hudText.length=0;
+  g.ctx.fillText=(text,...args)=>{hudText.push(text);fill(text,...args);};
+  m.call={en:'English sample',pt:'Exemplo em português'};
+  m.radioUntil=m.time+1;
+  g.render();
+  g.ctx.fillText=fill;
+  check(['SCORE 0','AIR SPEED','HOSTILE','ALLY FTR','ALLY BMB','English sample']
+    .every(label=>hudText.includes(label)) && !hudText.includes(m.call.pt),'English HUD and radio captions');
+  $('language-control').click();
   const diagram=document.createElement('canvas'); diagram.width=400; diagram.height=420;
   const ink=diagram.getContext('2d'), scale=.81, diagramX=400-14-160*scale;
   const sample=([x,y])=>ink.getImageData(Math.round(diagramX+x*scale),Math.round(80+y*scale),1,1).data[0];
   for (const active of GUN_POSTS) {
     ink.clearRect(0,0,400,420);
-    drawStationDiagram(ink,active,400,80,420);
+    drawStationDiagram(ink,active,400,80,420,UI['pt-BR']);
     for (const marker of STATION_DIAGRAM) {
       check((sample(marker.plan)>230)===(marker.side===active) &&
         (sample(marker.profile)>230)===(marker.side===active),'both diagrams highlight only the active post');
@@ -660,13 +739,14 @@ CORE = r"""() => {
     m.viewCommand=[0,0];
     const original=g.camera(viewRoot);
     m.beginCross(false,to);
-    m.cross.elapsed=CROSS_TIME*.25;
+    check(m.cross.duration===1,'all turret fades last one second');
+    m.cross.elapsed=.25;
     const outgoing=g.camera(viewRoot);
     check(close(outgoing.fade,.5) && V.length(V.sub(outgoing.eye,original.eye))<1e-6,
       'nose and tail transfers fade the stationary outgoing view');
-    m.cross.elapsed=CROSS_TIME*.5;
+    m.cross.elapsed=.5;
     const covered=g.camera(viewRoot);
-    m.cross.elapsed=CROSS_TIME*.75;
+    m.cross.elapsed=.75;
     const incoming=g.camera(viewRoot);
     check(close(covered.fade,1) && close(incoming.fade,.5) &&
       V.length(V.sub(outgoing.eye,incoming.eye))>1 && V.length(V.sub(covered.eye,incoming.eye))<1e-6,
@@ -750,8 +830,8 @@ CONTROLS = r"""() => {
   tick(1);
   check(g.state==='demo','20 second demo');
   const key=(type,code)=>window.dispatchEvent(new KeyboardEvent(type,{code,cancelable:true}));
-  key('keydown','KeyH'); key('keydown','KeyM');
-  check(g.state==='demo','M demo');
+  key('keydown','KeyH'); key('keydown','KeyA');
+  check(g.state==='demo','A starts the demo in the hangar');
   key('keydown','KeyH'); $('btn-demo').click();
   check(g.state==='demo','demo button');
   key('keydown','KeyH');
@@ -826,7 +906,7 @@ CONTROLS = r"""() => {
   let clicks=0;
   sound.playRadioSquelch=()=>{clicks++;};
   $('voice-control').click();
-  check(!g.sound.voice && $('voice-control').textContent==='VOZ: OFF','voice button');
+  check(!g.sound.voice && $('voice-control').textContent==='VOZ: DESL.','voice button');
   sound.setVoice(false);
   sound.radioCall('You got him!',{clips:['kill-1']});
   check(clicks===1,'voice off keeps radio clicks');
@@ -861,6 +941,22 @@ def main():
         }""")
         assert audio, 'Frame alert did not produce a Web Audio signal'
         print('Web Audio warning signal')
+        fighter_audio = page.evaluate("""async () => {
+          const shot = async (distance,pan) => {
+            const sound=new SoundEngine();
+            sound.ctx=new OfflineAudioContext(2,7200,48000);
+            sound.master=sound.ctx.createGain();
+            sound.master.connect(sound.ctx.destination);
+            sound.setVoice(false);
+            sound.playFighterShot(distance,pan);
+            const buffer=await sound.ctx.startRendering();
+            return [0,1].map(i=>buffer.getChannelData(i).reduce((sum,x)=>sum+x*x,0));
+          };
+          const [near,far,muted]=await Promise.all([shot(150,-.8),shot(500,.8),shot(1300,0)]);
+          return near[0]>.1 && near[0]>near[1]*4 && far[1]>.005 && far[1]>far[0]*4 &&
+            far[1]<near[0] && muted[0]===0 && muted[1]===0;
+        }""")
+        assert fighter_audio, 'Fighter shots should be audible at 500 m, fade with distance, and pan'
         response = page.evaluate("""async () => {
           async function level(frequency) {
             const ctx = new OfflineAudioContext(1, 24000, 48000);

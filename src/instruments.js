@@ -4,15 +4,15 @@ const ASI_SCALE = [[0,-145],[50,-117],[100,-78],[150,-33],[200,10],[250,49],
 const VSI_SCALE = [[0,0],[500,34],[1000,65],[2000,108],[4000,151],[6000,174]];
 
 const STATION_DIAGRAM = [
-  {side:CHIN_POST,label:'NAR',plan:[80,13],profile:[145,147]},
-  {side:DORSAL_POST,label:'SUP',plan:[80,31],profile:[113,126]},
-  {side:BALL_POST,label:'INF',plan:[80,62],profile:[82,155]},
-  {side:1,label:'BOR',plan:[88,73],profile:[69,138]},
-  {side:-1,label:'BOM',plan:[72,77],profile:[63,141]},
-  {side:0,label:'CAU',plan:[80,100],profile:[17,142]}
+  {side:CHIN_POST,plan:[80,13],profile:[145,147]},
+  {side:DORSAL_POST,plan:[80,31],profile:[113,126]},
+  {side:BALL_POST,plan:[80,62],profile:[82,155]},
+  {side:1,plan:[88,73],profile:[69,138]},
+  {side:-1,plan:[72,77],profile:[63,141]},
+  {side:0,plan:[80,100],profile:[17,142]}
 ];
 
-function drawStationDiagram(ctx,active,width,y,height) {
+function drawStationDiagram(ctx,active,width,y,height,labels) {
   const scale=Math.min(width<590?.81:1,Math.max(.58,(height-y-20)/172));
   ctx.save();
   ctx.translate(width-14-160*scale,y);
@@ -25,7 +25,7 @@ function drawStationDiagram(ctx,active,width,y,height) {
   ctx.textAlign='left';
   ctx.textBaseline='alphabetic';
   ctx.fillStyle='#91bc9a';
-  ctx.fillText('PLANTA',7,13); ctx.fillText('PERFIL',7,121);
+  ctx.fillText(labels.topView,7,13); ctx.fillText(labels.profile,7,121);
   ctx.beginPath();
   ctx.moveTo(6,109); ctx.lineTo(154,109);
   ctx.strokeStyle='#365343';
@@ -69,10 +69,11 @@ function drawStationDiagram(ctx,active,width,y,height) {
     }
     const [x,py]=marker.plan;
     const left=marker.side===-1;
-    ctx.fillText(marker.label,left?x-20:x+6,py+3);
+    const label=labels.postCodes[marker.side];
+    ctx.fillText(label,left?x-20:x+6,py+3);
     if (isSperryPost(marker.side)) {
       const [px,sy]=marker.profile;
-      ctx.fillText(marker.label,px+7,sy+3);
+      ctx.fillText(label,px+7,sy+3);
     }
   }
   ctx.restore();
@@ -126,7 +127,7 @@ function dialNeedle(ctx,angle,length) {
   ctx.fill();
 }
 
-function airspeedDial(ctx,ias) {
+function airspeedDial(ctx,ias,labels) {
   const angle=value=>radians(altitudeValue(ASI_SCALE,value));
   for(let value=0;value<=500;value+=10) {
     const major=value%50===0;
@@ -136,12 +137,12 @@ function airspeedDial(ctx,ias) {
       dialText(ctx,String(value),x,y,9.7);
     }
   }
-  dialText(ctx,'AIR SPEED',0,-14,8.5);
+  dialText(ctx,labels.airspeed,0,-14,8.5);
   dialText(ctx,'MPH',0,12,9);
   dialNeedle(ctx,angle(ias),38);
 }
 
-function headingDial(ctx,yaw) {
+function headingDial(ctx,yaw,labels) {
   const heading=(yaw*180/Math.PI+360)%360;
   ctx.fillStyle='#101411';
   ctx.fillRect(-39,-16,78,32);
@@ -158,17 +159,17 @@ function headingDial(ctx,yaw) {
     dialLine(ctx,[x,8],[x,major?1:5],GAUGE_INK,major?1.2:.7);
     if (major) {
       const h=(mark+360)%360;
-      const cardinal={0:'N',90:'E',180:'S',270:'W'};
+      const cardinal={0:'N',90:'E',180:'S',270:labels.west};
       dialText(ctx,cardinal[h]??String(h/10),x,-6,10);
     }
   }
   ctx.restore();
   dialLine(ctx,[0,-21],[0,12],'#ffd395',1.6);
-  dialText(ctx,'DIRECTION',0,-29,9);
+  dialText(ctx,labels.heading,0,-29,9);
   dialText(ctx,`${String(Math.round(heading)%360).padStart(3,'0')}° T`,0,27,11);
 }
 
-function verticalDial(ctx,verticalFpm) {
+function verticalDial(ctx,verticalFpm,labels) {
   const angle=value=>radians(-90+Math.sign(value)*altitudeValue(VSI_SCALE,Math.abs(value)));
   for(const value of [0,250,500,750,1000,1500,2000,3000,4000,5000,6000]) {
     for(const sign of value===0?[1]:[1,-1]) {
@@ -181,25 +182,26 @@ function verticalDial(ctx,verticalFpm) {
       }
     }
   }
-  dialText(ctx,'UP',0,-13,8.5);
-  dialText(ctx,'DOWN',0,13,8.5);
+  dialText(ctx,labels.up,0,-13,8.5);
+  dialText(ctx,labels.down,0,13,8.5);
   dialNeedle(ctx,angle(verticalFpm),37);
-  dialText(ctx,'1000 FT/MIN',0,21,6.8);
+  dialText(ctx,labels.fpm,0,21,6.8);
 }
 
 function horizonDial(ctx,pitch,roll) {
+  const pixelsPerDegree=1.45;
   ctx.save();
   dialCircle(ctx,0,0,42);
   ctx.clip();
   ctx.fillStyle='#2a3331';
   ctx.fillRect(-43,-43,86,86);
   ctx.rotate(-roll);
-  ctx.translate(0,clamp(pitch*180/Math.PI*.94,-46,46));
+  ctx.translate(0,clamp(pitch*180/Math.PI*pixelsPerDegree,-46,46));
   ctx.fillStyle='#626151';
   ctx.fillRect(-90,0,180,100);
   dialLine(ctx,[-100,0],[100,0],'#ddd9c0',1.7);
   for(const degrees of [-25,-20,-15,-10,-5,5,10,15,20,25]) {
-    const y=degrees*.94, long=degrees%10===0, width=long?13:7;
+    const y=-degrees*pixelsPerDegree, long=degrees%10===0, width=long?13:7;
     dialLine(ctx,[-width,y],[width,y],GAUGE_INK,long?1.1:.75);
     if (long) dialText(ctx,String(Math.abs(degrees)),width+7,y,6.6);
   }
@@ -244,20 +246,18 @@ function instrumentFace(ctx,x,y,radius,paint) {
   ctx.restore();
 }
 
-function drawFlightInstruments(ctx,mission,width) {
-  const plane=mission.player;
-  const ias=plane.speed*Math.sqrt(airDensityRatio(plane.pos[1]))/.44704;
-  const vertical=mission.verticalIndication*(60/.3048);
+function drawFlightInstruments(ctx,mission,width,labels) {
+  const {indicatedMph,verticalFpm,pitch,roll}=mission.flightInstruments;
   const pack=Math.min(width-24,386), gap=4, radius=(pack-3*gap)/8, x=12;
   const y=63+radius;
   ctx.save();
   ctx.fillStyle='rgba(10,17,13,.86)';
   ctx.fillRect(x,60,pack,2*radius+6);
   const draw=[
-    c=>airspeedDial(c,ias),
-    c=>horizonDial(c,plane.pitch,plane.roll),
-    c=>headingDial(c,plane.yaw),
-    c=>verticalDial(c,vertical)
+    c=>airspeedDial(c,indicatedMph,labels),
+    c=>horizonDial(c,pitch,roll),
+    c=>headingDial(c,mission.player.yaw,labels),
+    c=>verticalDial(c,verticalFpm,labels)
   ];
   draw.forEach((paint,i)=>instrumentFace(ctx,x+radius+i*(radius*2+gap),y,radius,paint));
   ctx.restore();

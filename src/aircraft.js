@@ -46,7 +46,7 @@ const AIRCRAFT_SPECS = {
     span: '31.62 m',
     weapons: '13× Browning M2 .50 Cal',
     camoId: 5,
-    desc: 'Quatro motores radiais Wright R-1820 Cyclone, torre de queixo Bendix, torre dorsal Sperry, Ball Turret ventral e janelas laterais escalonadas.'
+    desc: 'Quatro motores radiais Wright R-1820 Cyclone, torre de queixo Bendix, torres Sperry dorsal e ventral e janelas laterais escalonadas.'
   },
   B24J: {
     key: 'B24J',

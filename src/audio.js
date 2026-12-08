@@ -225,6 +225,38 @@ class SoundEngine {
     noise.stop(now + 0.12);
   }
 
+  playFighterShot(distance,pan) {
+    const ctx=this.ctx;
+    const range=1200;
+    if (!ctx || distance>=range) return;
+
+    const now=ctx.currentTime, duration=.10;
+    const level=.70*(1-distance/range)/(1+(distance/310)**1.5);
+    const source=ctx.createBufferSource();
+    this.fighterNoise ??= this.createNoiseBuffer(.35,.018);
+    source.buffer=this.fighterNoise;
+    source.playbackRate.value=.9+Math.random()*.2;
+
+    const filter=ctx.createBiquadFilter();
+    filter.type='lowpass';
+    filter.frequency.value=lerp(2500,520,distance/range);
+    const gain=ctx.createGain();
+    gain.gain.setValueAtTime(.001,now);
+    gain.gain.linearRampToValueAtTime(level,now+.004);
+    gain.gain.exponentialRampToValueAtTime(.0001,now+duration);
+    const stereo=ctx.createStereoPanner();
+    stereo.pan.value=clamp(pan,-1,1);
+    source.connect(filter).connect(gain).connect(stereo).connect(this.master);
+    source.onended=()=>{
+      source.disconnect();
+      filter.disconnect();
+      gain.disconnect();
+      stereo.disconnect();
+    };
+    source.start(now,Math.random()*.20);
+    source.stop(now+duration);
+  }
+
   playFrameBlock() {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;

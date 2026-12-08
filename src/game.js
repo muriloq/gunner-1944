@@ -1,9 +1,5 @@
 const URL_OPTIONS = new URLSearchParams(location.search);
 const RING_RAD = .035; // Small-angle approximation to the period 35-mil reference.
-const SIDE_NAME = {'1':'BORESTE 090°','-1':'BOMBORDO 270°',0:'CAUDA CHEYENNE 180°',
-  [CHIN_POST]:'QUEIXO BENDIX 000°',[DORSAL_POST]:'SPERRY DORSAL',[BALL_POST]:'SPERRY VENTRAL'};
-const HEAT_LABEL = {'1':'CALOR BOR.','-1':'CALOR BOM.',0:'CALOR CAUDA',
-  [CHIN_POST]:'CALOR NARIZ',[DORSAL_POST]:'CALOR SUP.',[BALL_POST]:'CALOR INF.'};
 const smooth = t => t*t*(3-2*t);
 const keepExternalPart = name => name!=='Exterior_fuselage' && name!=='Exterior_fin' && name!=='Exterior_chin_fairing' &&
   name!=='Exterior_tail_glass' && !/^ExteriorGun_(Chin|Tail)_/.test(name) &&
@@ -45,8 +41,13 @@ class Game {
     this.accumulator=0;
     this.time=0;
     this.voice=true;
+    this.language='pt-BR';
+    try {
+      const saved=localStorage.getItem('b17-gunner-language');
+      if (saved==='en') this.language=saved;
+    } catch { /* The standalone file can run without storage. */ }
     this.setup();
-    this.select(this.key);
+    this.applyLanguage();
   }
 
   setup() {
@@ -62,10 +63,17 @@ class Game {
     $('btn-demo').onclick=()=>this.start(true,true);
     $('btn-go-retry').onclick=()=>this.start(false,true);
     $('btn-go-hangar').onclick=()=>this.hangar();
+    $('language-control').onclick=()=>{
+      this.language=this.language==='en'?'pt-BR':'en';
+      try {
+        localStorage.setItem('b17-gunner-language',this.language);
+      } catch { /* Keep the language selected for this session. */ }
+      this.applyLanguage();
+    };
     $('btn-toggle-camo').onclick=()=>{
       this.crt=!this.crt;
       $('game-wrap').classList.toggle('crt',this.crt);
-      $('btn-toggle-camo').textContent='CRT: '+(this.crt?'ON':'OFF');
+      this.updateInterfaceToggles();
       $('btn-toggle-camo').setAttribute('aria-pressed',this.crt);
     };
     $('voice-control').onclick=()=>{
@@ -73,7 +81,7 @@ class Game {
       this.voice=!this.voice;
       this.sound.setVoice(this.voice);
       $('voice-control').setAttribute('aria-pressed',this.voice);
-      $('voice-control').textContent='VOZ: '+(this.voice?'ON':'OFF');
+      this.updateInterfaceToggles();
     };
 
     const activity=()=>{this.idle=0;};
@@ -96,7 +104,13 @@ class Game {
     });
 
     window.addEventListener('keydown',e=>{
-      if (this.state==='hangar' && e.code==='KeyM' && !e.repeat) this.start(true,true);
+      if (!e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey &&
+          ((e.code==='KeyA' && (this.state==='hangar' || this.state==='over')) ||
+          (e.code==='KeyM' && this.state==='hangar'))) {
+        e.preventDefault();
+        this.start(true,true);
+        return;
+      }
       if (e.code==='KeyH' && !e.repeat && this.state!=='hangar') this.hangar();
       if (!this.live()) return;
       if (e.code==='KeyQ' && !e.repeat) this.mission.beginCross(this.firingInput());
@@ -163,20 +177,47 @@ class Game {
     for (const event of ['pointerup','pointercancel','lostpointercapture']) fire.addEventListener(event,()=>{this.touchFire=false;});
   }
 
+  get labels() { return UI[this.language]; }
+
+  updateInterfaceToggles() {
+    const {voice,on,off}=this.labels;
+    $('voice-control').textContent=`${voice}: ${this.voice?on:off}`;
+    $('voice-control').title=this.labels.voiceTitle;
+    $('btn-toggle-camo').textContent=`CRT: ${this.crt?on:off}`;
+  }
+
+  applyLanguage() {
+    document.documentElement.lang=this.language;
+    for (const item of document.querySelectorAll('[data-ui]')) item.textContent=this.labels[item.dataset.ui];
+    const english=this.language==='en', toggle=$('language-control');
+    toggle.textContent=english?'PT':'EN';
+    toggle.lang=english?'pt-BR':'en';
+    toggle.setAttribute('aria-label',english?'Ler interface em português':'Read interface in English');
+    this.updateInterfaceToggles();
+    this.updateAircraftCard();
+    if (this.state==='over') this.updateSummary();
+  }
+
   select(key) {
     this.key=key; this.orbit[2]=1;
+    this.updateAircraftCard();
+  }
+
+  updateAircraftCard() {
+    const key=this.key, labels=this.labels;
     const spec=AIRCRAFT_SPECS[key], profile=FLIGHT[key], model=this.renderer.model(key);
+    const [role,description,reference]=this.language==='en'?ENGLISH_AIRCRAFT[key]:[spec.role,spec.desc,profile.reference];
     document.querySelectorAll('.tab-btn').forEach(b=>{
       b.classList.toggle('active',b.dataset.aircraft===key);
       b.setAttribute('aria-pressed',b.dataset.aircraft===key);
     });
     $('spec-name').textContent=spec.name;
-    $('spec-role').textContent=spec.role;
-    $('spec-span').textContent=spec.span;
+    $('spec-role').textContent=role;
+    $('spec-span').textContent=Number.parseFloat(spec.span).toLocaleString(this.language,{minimumFractionDigits:2})+' m';
     $('spec-speed').textContent=Math.round(Math.max(...profile.speed.map(p=>p[1]))*3.6)+' km/h TAS';
     $('spec-weapons').textContent=spec.weapons;
-    $('spec-poly').textContent=model.count.toLocaleString('pt-BR')+' TRIÂNGULOS · '+model.rotors.length+' HÉLICE(S)';
-    $('spec-desc').textContent=spec.desc+' '+profile.reference+'. Consulte as estimativas nos perfis de voo.';
+    $('spec-poly').textContent=`${model.count.toLocaleString(this.language)} ${labels.triangles} · ${model.rotors.length} ${labels.propellers}`;
+    $('spec-desc').textContent=`${description} ${reference}.`;
   }
 
   release() {
@@ -218,19 +259,23 @@ class Game {
   }
 
   finish() {
-    const m=this.mission;
     this.state='over';
     this.release();
     if (document.pointerLockElement) document.exitPointerLock();
     $('touch-bar').classList.remove('active');
     $('gameover-screen').style.display='flex';
+    this.updateSummary();
+  }
+
+  updateSummary() {
+    const m=this.mission, l=this.labels;
     $('go-stats').innerText=[
-      `ONDA ${m.wave}`,
-      `ABATES DO ARTILHEIRO ${m.kills} · ESCOLTA ${m.escortKills}`,
-      `PERDAS · ALA ${m.wingLosses} · ESCOLTA ${m.escortLosses}`,
-      `ABATES +${m.killPoints} · ACERTOS +${m.hitPoints}`,
-      `PENALIDADES −${m.lossPoints}`,
-      `PONTOS ${m.score}`
+      `${l.wave} ${m.wave}`,
+      `${l.gunnerKills} ${m.kills} · ${l.escort} ${m.escortKills}`,
+      `${l.losses} · ${l.wing} ${m.wingLosses} · ${l.escort} ${m.escortLosses}`,
+      `${l.kills} +${m.killPoints} · ${l.hits} +${m.hitPoints}`,
+      `${l.penalties} −${m.lossPoints}`,
+      `${l.score} ${m.score}`
     ].join('\n');
   }
 
@@ -321,8 +366,8 @@ class Game {
         pitch:lerp(pitch,clamp(command[1]+(aft?.13:0),-.42,.50),glance)};
     };
     const cross=m.cross;
-    const fadeTransfer=cross && (!isWaistPost(cross.from) || !isWaistPost(cross.to));
-    const progress=cross ? clamp(cross.elapsed/CROSS_TIME,0,1) : 0;
+    const fadeTransfer=cross?.duration===FADE_CROSS_TIME;
+    const progress=cross ? clamp((cross.elapsed+1e-8)/cross.duration,0,1) : 0;
     const midpoint=progress>=.5;
     const active=fadeTransfer
       ? viewpoint(midpoint?cross.to:cross.from,midpoint?[0,0]:cross.command)
@@ -421,22 +466,22 @@ class Game {
       ctx.fillStyle=`rgba(0,0,0,${camera.fade})`;
       ctx.fillRect(0,0,w,h);
     }
-    const m=this.mission;
+    const m=this.mission, l=this.labels;
     ctx.font=`bold ${w<640?11:13}px monospace`;
     ctx.fillStyle='rgba(4,14,8,.82)';
-    const headerWidth=Math.max(0,w-123);
+    const headerWidth=Math.max(0,w-$('interface-controls').offsetWidth-38);
     ctx.fillRect(12,12,headerWidth,44);
     ctx.fillStyle='#80ffac';
-    ctx.fillText((m.cross?`INDO PARA ${SIDE_NAME[m.cross.to]}`:SIDE_NAME[m.side])+
-      (this.state==='demo'?' · DEMO IA':''),22,29,headerWidth-18);
-    ctx.fillText(`ONDA ${m.wave} · ABATES ${m.kills}+${m.escortKills} · .50 ${m.ammo}`,22,48,headerWidth-18);
-    const instrumentBottom=drawFlightInstruments(ctx,m,w);
+    ctx.fillText((m.cross?`${l.transfer} ${l.stations[m.cross.to]}`:l.stations[m.side])+
+      (this.state==='demo'?` · ${l.demo}`:''),22,29,headerWidth-18);
+    ctx.fillText(`${l.wave} ${m.wave} · ${l.kills} ${m.kills}+${m.escortKills} · .50 ${m.ammo}`,22,48,headerWidth-18);
+    const instrumentBottom=drawFlightInstruments(ctx,m,w,l);
     const statusY=w<590?instrumentBottom+16:72;
     ctx.fillStyle=m.integrity<36?'#ff8a43':'#c6ffd2';
     ctx.textAlign='right';
-    ctx.fillText(`PONTOS ${m.score}`,w-22,statusY);
-    ctx.fillText(`FUSELAGEM ${m.integrity}%`,w-22,statusY+18);
-    ctx.fillText(`ALA ${m.wingmen.length-m.wingLosses}/${m.wingmen.length} · ESC. ${m.escorts.length-m.escortLosses}/${m.escorts.length}`,
+    ctx.fillText(`${l.score} ${m.score}`,w-22,statusY);
+    ctx.fillText(`${l.hull} ${m.integrity}%`,w-22,statusY+18);
+    ctx.fillText(`${l.wing} ${m.wingmen.length-m.wingLosses}/${m.wingmen.length} · ${l.escortShort} ${m.escorts.length-m.escortLosses}/${m.escorts.length}`,
       w-22,statusY+36);
 
     const compact=w<590, heatX=compact?15:w-192, heatY=compact?statusY+10:statusY+56;
@@ -445,20 +490,24 @@ class Game {
     for (const [i,side] of GUN_POSTS.entries()) {
       const g=m.guns[side], y=heatY+i*18, barWidth=compact?62:80;
       ctx.fillStyle=(g.overheated || g.jam)?'#ff8349':g.heat>=.72?'#ffbc78':'#a7ffd0';
-      ctx.fillText(HEAT_LABEL[side],heatX,y);
+      ctx.fillText(`${l.heat} ${l.postCodes[side]}`,heatX,y);
       const barX=heatX+65;
       ctx.fillRect(barX,y-7,g.heat*barWidth,6);
       ctx.strokeStyle=side===m.side?ctx.fillStyle:'#7d9384';
       ctx.lineWidth=1;
       ctx.strokeRect(barX-.5,y-7.5,barWidth+1,7);
-      ctx.fillText(g.jam?'PANE':`${Math.round(g.heat*100)}%`,barX+barWidth+5,y);
+      ctx.fillText(g.jam?l.jam:`${Math.round(g.heat*100)}%`,barX+barWidth+5,y);
     }
-    drawStationDiagram(ctx,m.side,w,compact?statusY+2:heatY+GUN_POSTS.length*18+6,h);
+    drawStationDiagram(ctx,m.side,w,compact?statusY+46:heatY+GUN_POSTS.length*18+6,h,l);
+    const radioActive=m.call && m.time<m.radioUntil;
+    const touch=matchMedia('(pointer: coarse)').matches;
+    const radioBottom=touch?116:44;
+    drawRadar(ctx,m,w,h,l,radioBottom+6);
 
     if (m.evasion.order) {
       ctx.textAlign='left';
       ctx.fillStyle='#ffbc78';
-      ctx.fillText(m.evasion.order.frontal?'FORMAÇÃO · CURVA EM DESCIDA':'FORMAÇÃO · GUINADA',18,
+      ctx.fillText(m.evasion.order.frontal?l.dive:l.turn,18,
         w<590?heatY+GUN_POSTS.length*18+8:instrumentBottom+16);
     }
 
@@ -511,16 +560,15 @@ class Game {
     if (lock) {
       ctx.font='bold 13px monospace';
       ctx.textAlign='center';
-      ctx.fillText(m.warning,w/2,clamp(py+radius+26,105,h-148),w-28);
+      ctx.fillText(this.language==='en'?ENGLISH_WARNINGS[m.warning]:m.warning,
+        w/2,clamp(py+radius+26,105,h-148),w-28);
     }
-    if (m.call && m.time<m.radioUntil) {
-      const y=h-(matchMedia('(pointer: coarse)').matches?125:60);
+    if (radioActive) {
+      const y=h-radioBottom;
       ctx.fillStyle='rgba(5,13,9,.87)';
-      ctx.fillRect(12,y,w-24,43);
+      ctx.fillRect(12,y,w-24,29);
       ctx.fillStyle='#ffd097'; ctx.textAlign='center'; ctx.font='bold 12px monospace';
-      ctx.fillText(m.call.en,w/2,y+16,w-34);
-      ctx.fillStyle='#f0e3be';
-      ctx.fillText(m.call.pt,w/2,y+33,w-34);
+      ctx.fillText(this.language==='en'?m.call.en:m.call.pt,w/2,y+19,w-34);
     }
     ctx.textAlign='left';
   }

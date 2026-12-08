@@ -340,7 +340,8 @@ def main():
         models = {key: base64.b64encode(package.read(f'modelos/{stem}.glb')).decode()
                   for key, stem in MODELS.items()}
         cabin = geometry(package.read('originais/B17G.obj'), package.read('modelos/B17G_Exterior.glb'))
-    scripts = ['math.js', 'aircraft.js', 'audio.js', 'renderer.js', 'cabin.js', 'mission.js', 'instruments.js', 'game.js']
+    scripts = ['math.js', 'aircraft.js', 'audio.js', 'renderer.js', 'cabin.js', 'flight-instruments.js', 'mission.js',
+               'ui.js', 'instruments.js', 'radar.js', 'game.js']
     declarations = f'const V7_MODELS = {json.dumps(models)};\nconst V7_CABIN = {json.dumps(cabin)};'
     radio = json.loads((source / 'radio-voices.json').read_text())
     for kind in ('overheat', 'jam'):
