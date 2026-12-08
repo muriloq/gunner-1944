@@ -46,11 +46,13 @@ CORE = r"""() => {
     !c.chinHousing.material.glass && !c.sperry.flash.material.glass,
     'glass is distinct from opaque metal and translucent flash');
   const turretShells=new Map([
-    [CHIN_POST,[c.chinHousing,c.chinCovers,c.chinFlange]],
-    [DORSAL_POST,[c.sperry.dome,c.sperry.domeFrame]],
-    [BALL_POST,[c.sperry.ball,c.sperry.ballGlass,c.sperry.ballWindow,c.sperry.ballBearing,
+    [CHIN_POST,[c.chinHousing,c.chinCovers,c.chinFlange,c.chinPanel]],
+    [DORSAL_POST,[c.sperry.dome,c.sperry.domeFrame,c.sperry.dorsalSkirt,c.sperry.dorsalStand,
+      c.sperry.dorsalBins,c.dorsalCollar,c.shell,c.liner]],
+    [BALL_POST,[c.sperry.ball,c.sperry.ballGlass,c.sperry.ballBezel,c.sperry.ballWindow,c.sperry.ballBearing,
       c.sperry.ballHanger,c.sperry.ballAccess,c.ballCollar,c.shell,c.liner,...c.details]],
-    [0,[c.cheyenneGlazing,c.tailFrame,c.shell,c.liner]]
+    [0,[c.cheyenneGlazing,c.tailFrame,c.tailFairing,c.tailBacking,c.tailShield,c.tailShieldRim,
+      c.tailTrays,c.tailFeeds,c.shell,c.liner]]
   ]);
   const clearanceGunState=Object.fromEntries(GUN_POSTS.map(side=>[side,{
     yaw:0,pitch:POST_REST_PITCH[side]??0,recoil:0,cases:[]
@@ -112,6 +114,11 @@ CORE = r"""() => {
     clearanceFromBall(mesh,matrix)>=BALL_RADIUS-.0001),'stationary structure clears the ball with only trunnion contact');
   check(clearanceFromBall(c.outerFuselage,B17_ROOT)>=BALL_RADIUS+.06,'outside fuselage has the matching ball opening');
   const skin=new TriangleCollider([{name:'skin',positions:c.shell.positions,matrix:B17_ROOT}]);
+  const externalSkin=new TriangleCollider([{name:'skin',positions:c.outerFuselage.positions,matrix:B17_ROOT}]);
+  for (const hull of [skin,externalSkin]) {
+    check(!hull.hit([0,.8,8.75],[0,1.35,8.75]),'roof opening clears the dorsal assembly');
+    check(!hull.hit([0,.75,-7.40],[0,.75,-6.20]),'tail opening clears the Cheyenne window');
+  }
   // Test against the actual skin at each vertex's longitudinal station.
   for (const detail of c.details.slice(0,5)) {
     for (let i=0;i<detail.positions.length;i+=3) {

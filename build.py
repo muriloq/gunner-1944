@@ -13,6 +13,8 @@ WAIST_ORIGIN = 3.8  # Native model Z at the waist datum, in meters
 BALL_NATIVE_Z = 2.10
 BALL_OPENING_RADIUS = .66
 BALL_OPENING_SIDES = 48
+DORSAL_NATIVE_Z = -4.95
+DORSAL_OPENING_RADIUS = .665
 WINDOWS = [(1, .05, 1.25), (-1, -1.15, .05)]
 BOTTOM, TOP = -.20, .66
 LINER = .977
@@ -118,19 +120,18 @@ def keep_volume(tris, distances):
     return result
 
 
-def cut_ball_opening(tris):
-    # Cut only the underside. The same planes are used for the skin and lining.
-    planes = [lambda p: -.45-p[1]]
+def turret_opening(center_z, radius, surface):
+    planes = [surface]
+    apothem = radius * math.cos(math.pi / BALL_OPENING_SIDES)
     for i in range(BALL_OPENING_SIDES):
         angle = (i+.5) * math.tau / BALL_OPENING_SIDES
         x, z = math.cos(angle), math.sin(angle)
-        apothem = BALL_OPENING_RADIUS * math.cos(math.pi / BALL_OPENING_SIDES)
-        planes.append(lambda p, x=x, z=z: apothem - x*p[0] - z*(p[2]-BALL_NATIVE_Z))
-    return remove_volume(tris, planes)
+        planes.append(lambda p, x=x, z=z: apothem - x*p[0] - z*(p[2]-center_z))
+    return planes
 
 
-def ball_collar(skin):
-    def underside(x, z):
+def turret_collar(skin, center_z, outer_radius, inner_radius, inner_y, upper):
+    def surface_at(x, z):
         heights = []
         for a, b, c in skin:
             e, f = sub(b, a), sub(c, a)
@@ -142,16 +143,16 @@ def ball_collar(skin):
             v = (e[0]*dz - e[2]*dx) / det
             if u >= -1e-8 and v >= -1e-8 and u+v <= 1+1e-8:
                 heights.append(a[1] + u*e[1] + v*f[1])
-        return min(heights)
+        return max(heights) if upper else min(heights)
 
     outer, inner = [], []
     for i in range(BALL_OPENING_SIDES):
         angle = i*math.tau / BALL_OPENING_SIDES
         x, z = math.cos(angle), math.sin(angle)
-        r = BALL_OPENING_RADIUS+.012
-        ox, oz = x*r, BALL_NATIVE_Z+z*r
-        outer.append((ox, underside(ox, oz)-.003, oz))
-        inner.append((.601*x, -.78, BALL_NATIVE_Z+.601*z))
+        r = outer_radius+.012
+        ox, oz = x*r, center_z+z*r
+        outer.append((ox, surface_at(ox, oz)+(.003 if upper else -.003), oz))
+        inner.append((inner_radius*x, inner_y, center_z+inner_radius*z))
 
     triangles = []
     for i in range(BALL_OPENING_SIDES):
@@ -265,9 +266,17 @@ def geometry(obj, exterior):
     tail_opening = [(2, 9.84, 1), (0, -.365, 1), (0, .365, -1), (1, .43, 1), (1, .885, -1)]
     # The Cheyenne gun mount needs a clear sweep at the end of the fairing.
     tail_gun_opening = [(2, 10.75, 1), (1, .65, -1)]
-    shell = cut_ball_opening(cut(cut(remove_openings(opaque, recesses + apertures), tail_opening), tail_gun_opening))
+    ball_opening = turret_opening(BALL_NATIVE_Z, BALL_OPENING_RADIUS, lambda p: -.45-p[1])
+    dorsal_opening = turret_opening(DORSAL_NATIVE_Z, DORSAL_OPENING_RADIUS, lambda p: p[1]-.53)
+
+    def turret_recesses(skin):
+        for opening in (ball_opening, dorsal_opening, axis_planes(tail_opening), axis_planes(tail_gun_opening)):
+            skin = remove_volume(skin, opening)
+        return skin
+
+    shell = turret_recesses(remove_openings(opaque, recesses + apertures))
     liner_raw = [[(p[0]*LINER, p[1]*LINER, *p[2:]) for p in t] for t in opaque]
-    liner = cut_ball_opening(cut(cut(remove_openings(liner_raw, recesses + apertures), tail_opening), tail_gun_opening))
+    liner = turret_recesses(remove_openings(liner_raw, recesses + apertures))
 
     def wall(side, y, z, lining=False):
         best = 0
@@ -314,11 +323,14 @@ def geometry(obj, exterior):
     # Replace that belly section from the continuous skin before fitting the collar.
     belly = axis_planes([(1, -.45, -1), (2, BALL_NATIVE_Z-.80, 1), (2, BALL_NATIVE_Z+.80, -1)])
     outer = remove_volume(glb_triangles(exterior, 'Exterior_fuselage'), belly) + keep_volume(raw, belly)
-    outer = cut_ball_opening(outer)
+    roof = axis_planes([(1, .53, 1), (2, DORSAL_NATIVE_Z-.76, 1), (2, DORSAL_NATIVE_Z+.76, -1)])
+    outer = turret_recesses(remove_volume(outer, roof) + keep_volume(raw, roof))
     fin = cut(glb_triangles(exterior, 'Exterior_fin'), [(2, 9.83, 1), (1, .91, -1)])
     ball = dict(center=[0, -1.05, WAIST_ORIGIN-BALL_NATIVE_Z], radius=BALL_OPENING_RADIUS, sides=BALL_OPENING_SIDES)
     return dict(shell=mesh(shell), liner=mesh(liner), frames=mesh(trim), tailFin=mesh(fin),
-                outerFuselage=mesh(outer), ballCollar=mesh(ball_collar(raw)), ballMount=ball, waistFraming=waist_framing(liner_raw),
+                outerFuselage=mesh(outer), ballMount=ball, waistFraming=waist_framing(liner_raw),
+                ballCollar=mesh(turret_collar(raw, BALL_NATIVE_Z, BALL_OPENING_RADIUS, .601, -.78, False)),
+                dorsalCollar=mesh(turret_collar(raw, DORSAL_NATIVE_Z, DORSAL_OPENING_RADIUS, .648, .984, True)),
                 stations=stations, waistOrigin=WAIST_ORIGIN)
 
 

@@ -79,6 +79,8 @@ O 44‑83690 serve de referência fotográfica para a A‑2A. Seu registro de re
 
 O modelo inclui reforços e apoios no compartimento do nariz, cabeamento e painéis no compartimento de rádio, manoplas e articulações na Bendix, um assento tipo selim e apoios para os pés na Cheyenne, plataforma e caixas na Sperry dorsal e suspensão, assento e pedais na ventral. As dimensões desses detalhes foram ajustadas à geometria do pacote v7.
 
+A cúpula dorsal usa faixas longitudinais em torno das fendas dos canos e um anel de montagem no teto. A Cheyenne tem vidros traseiros e laterais acima do escudo arredondado dos canos, além de duas calhas de munição. A Sperry ventral tem um aro rebitado ao redor do visor central e a Bendix tem um painel de acesso na carenagem. [Cúpula Sperry preservada](https://www.twinbeech.com/sperryturretforsale.htm) · [Fotografia de época da instalação Cheyenne](https://warbirdsresourcegroup.org/pix_for_wix/cheyenne_mods/WRG-000056369.jpg)
+
 ## Instrumentos, evasão e combate
 
 O HUD usa mostradores de época para velocidade indicada aproximada em mph, giro direcional em graus a partir do norte do mapa, razão de subida ou descida em milhares de pés por minuto e horizonte artificial de arfagem e inclinação lateral. Os mostradores ficam no HUD do artilheiro para leitura durante o voo. [Manual de treinamento do B‑17, painel de instrumentos](https://curioandrelic.com/fieldmanuals/misc-us-aircraft/b-17-pilot-training-manual-for-the-flying-fortress-b17.pdf#page=40). Os caças disparam em rajadas com traçantes azuis da escolta e laranja dos interceptadores. Os rastros acompanham o projétil em 3D e ficam ocultos atrás da fuselagem e das outras superfícies.
