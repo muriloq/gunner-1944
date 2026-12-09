@@ -10,6 +10,9 @@ GAME = FILE.as_uri() + '?verify&seed=777'
 CORE = r"""() => {
   const g=positionFiring, c=g.cabin, r=g.renderer;
   const check=(ok,message)=>{if(!ok)throw Error(message);};
+  check(g.language==='en' && document.documentElement.lang==='en' &&
+    $('language-control').textContent==='PT' && $('btn-start').textContent.includes('START COMBAT') &&
+    $('spec-role').textContent==='LUFTWAFFE INTERCEPTOR','the game opens in English on a fresh profile');
   const close=(a,b,tol=1e-6)=>Math.abs(a-b)<tol;
   const sounds={alert:0,shot:0,impact:0,lines:[],fighterShots:[],playFrameBlock(){this.alert++},
     playFighterShot(distance,pan){this.fighterShots.push({distance,pan});},
@@ -261,7 +264,7 @@ CORE = r"""() => {
     const alerts=sounds.alert;
     lock.trigger(true);
     for(let i=0;i<40;i++)lock.trigger(true);
-    check(sounds.alert===alerts+1 && lock.warning.includes('MOLDURA'),'single lock alert');
+    check(sounds.alert===alerts+1 && lock.warning===FRAME_LOCK,'single lock alert');
     check(lock.ammo===ammo && !lock.bullets.length && !gun.belt && !gun.cases.length && !gun.heat,'blocked shot created effects');
     lock.trigger(false);
 
@@ -927,6 +930,10 @@ CORE = r"""() => {
     if(b>244 && red<163 && green>185) blue++;
   }
   check(orange>=2 && blue>=2,'rendered fighter tracer pixels in the smaller views '+orange+'/'+blue);
+  $('language-control').click();
+  check(g.language==='pt-BR' && document.documentElement.lang==='pt-BR' &&
+    $('btn-start').textContent.includes('INICIAR COMBATE') &&
+    localStorage.getItem('b17-gunner-language')==='pt-BR','Brazilian Portuguese remains available and is saved');
   const hudText=[];
   const fill=g.ctx.fillText.bind(g.ctx);
   g.ctx.fillText=(text,...args)=>{hudText.push(text);fill(text,...args);};

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="en">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
@@ -162,7 +162,7 @@
     <div class="top-banner">
       <div class="title-block">
         <h1>POSITION FIRING // 1944</h1>
-        <p>B-17G FLYING FORTRESS • ARTILHEIRO LATERAL (BORESTE 090° / BOMBORDO 270°)</p>
+        <p>B-17G FLYING FORTRESS • WAIST GUNNER (STARBOARD 090° / PORT 270°)</p>
       </div>
       <div class="hangar-tabs" id="hangar-tabs"></div>
     </div>
@@ -170,15 +170,15 @@
     <div class="middle-hangar">
       <div class="spec-card">
         <h2 id="spec-name">FW 190 A-8 WÜRGER</h2>
-        <div class="spec-row"><span>FUNÇÃO:</span><span id="spec-role">CAÇA INTERCEPTADOR LUFTWAFFE</span></div>
-        <div class="spec-row"><span>ENVERGADURA:</span><span id="spec-span">10.51 m</span></div>
-        <div class="spec-row"><span>VEL. MÁXIMA:</span><span id="spec-speed">656 km/h</span></div>
-        <div class="spec-row"><span>ARMAMENTO:</span><span id="spec-weapons">4× MG 151/20mm + 2× MG 131</span></div>
-        <div class="spec-row"><span>MALHA 3D:</span><span id="spec-poly">CAD 3-VISTAS + PHONG/CAMO</span></div>
+        <div class="spec-row"><span>ROLE:</span><span id="spec-role">LUFTWAFFE INTERCEPTOR</span></div>
+        <div class="spec-row"><span>WINGSPAN:</span><span id="spec-span">10.51 m</span></div>
+        <div class="spec-row"><span>TOP SPEED:</span><span id="spec-speed">656 km/h</span></div>
+        <div class="spec-row"><span>ARMAMENT:</span><span id="spec-weapons">4× MG 151/20mm + 2× MG 131</span></div>
+        <div class="spec-row"><span>3D MESH:</span><span id="spec-poly">THREE-VIEW CAD + PHONG/CAMO</span></div>
         <p class="spec-desc" id="spec-desc"></p>
         <div class="hangar-actions">
-          <button class="action-small" id="btn-import-glb">📦 CARREGAR .GLB / .ZIP</button>
-          <button class="action-small" id="btn-toggle-camo">🎨 CAMUFLAGEM: WWII / CRT</button>
+          <button class="action-small" id="btn-import-glb">📦 IMPORT GLB OR ZIP</button>
+          <button class="action-small" id="btn-toggle-camo">🎨 CAMOUFLAGE: WWII / CRT</button>
           <input type="file" id="file-input" accept=".glb,.gltf,.zip" multiple style="display:none" />
         </div>
       </div>
@@ -186,11 +186,11 @@
 
     <div class="bottom-controls">
       <div style="font-size:0.75rem; color:#9be8b5;">
-        MOUSE: MIRA (TRAVA AUTOMÁTICA) • CLIQUE / ESPAÇO: DISPARAR .50 CAL • [Q] OU BORDA DA JANELA: CRUZAR LADO • [H]: HANGAR
+        MOUSE TO AIM (POINTER LOCK) • CLICK OR SPACE TO FIRE • Q OR AIM PAST THE WINDOW TO SWITCH SIDES • H FOR HANGAR
       </div>
       <div class="cta-group">
-        <button class="btn-secondary" id="btn-demo">👁 DEMO IA</button>
-        <button class="btn-primary" id="btn-start">▶ INICIAR COMBATE</button>
+        <button class="btn-secondary" id="btn-demo">👁 AI DEMO</button>
+        <button class="btn-primary" id="btn-start">▶ START COMBAT</button>
       </div>
     </div>
   </div>
@@ -198,19 +198,19 @@
   <!-- Game Over Screen -->
   <div id="gameover-screen">
     <div class="go-box">
-      <h2 id="go-title">MISSÃO ENCERRADA</h2>
+      <h2 id="go-title">MISSION OVER</h2>
       <div class="go-stats" id="go-stats"></div>
       <div class="cta-group" style="justify-content:center;">
-        <button class="btn-secondary" id="btn-go-hangar">HANGAR 3D</button>
-        <button class="btn-primary" id="btn-go-retry">VOAR NOVAMENTE</button>
+        <button class="btn-secondary" id="btn-go-hangar">3D HANGAR</button>
+        <button class="btn-primary" id="btn-go-retry">FLY AGAIN</button>
       </div>
     </div>
   </div>
 
   <!-- Mobile Touch Controls -->
   <div id="touch-bar">
-    <button class="touch-btn" id="touch-switch">⇄ CRUZAR JANELA [Q]</button>
-    <button class="touch-btn touch-fire" id="touch-fire">🔥 FOGO .50 CAL</button>
+    <button class="touch-btn" id="touch-switch">⇄ SWITCH SIDES [Q]</button>
+    <button class="touch-btn touch-fire" id="touch-fire">🔥 FIRE .50 CAL</button>
   </div>
 </div>
 
@@ -222,68 +222,68 @@ const AIRCRAFT_SPECS = {
   FW190: {
     key: 'FW190',
     name: 'FW 190 A-8 WÜRGER',
-    role: 'CAÇA INTERCEPTADOR LUFTWAFFE',
+    role: 'LUFTWAFFE INTERCEPTOR',
     span: '10.51 m',
     speed: '656 km/h',
     weapons: '4× MG 151/20mm + 2× MG 131',
     team: 'enemy',
     camoId: 1,
-    desc: 'Motor radial BMW 801 blindado, nariz curto com anel amarelo de frente ocidental e ataque frontal/lateral em alta velocidade contra formações de B-17.'
+    desc: 'Armored BMW 801 radial engine and a short nose with a yellow Western Front identification ring. Used for high-speed attacks against B-17 formations.'
   },
   BF109: {
     key: 'BF109',
     name: 'MESSERSCHMITT BF 109 G-6',
-    role: 'CAÇA DE ESCOLTA / INTERCEPTAÇÃO',
+    role: 'ESCORT FIGHTER / INTERCEPTOR',
     span: '9.92 m',
     speed: '640 km/h',
     weapons: '1× MK 108 30mm + 2× MG 131',
     team: 'enemy',
     camoId: 2,
-    desc: 'Fuselagem estreita com motor invertido Daimler-Benz DB 605, tomada de ar lateral do supercompressor e mergulhos rápidos nos flancos do bombardeiro.'
+    desc: 'Narrow fuselage with an inverted Daimler-Benz DB 605 and a side-mounted supercharger intake. Used for fast diving attacks on bomber formations.'
   },
   P51D: {
     key: 'P51D',
     name: 'NORTH AMERICAN P-51D MUSTANG',
-    role: 'CAÇA DE ESCOLTA USAAF (8TH AF)',
+    role: 'USAAF ESCORT FIGHTER (EIGHTH AIR FORCE)',
     span: '11.28 m',
     speed: '703 km/h',
     weapons: '6× Browning M2 .50 Cal',
     team: 'ally',
     camoId: 3,
-    desc: 'Canopy em bolha de visão total, asa de fluxo laminar, radiador ventral característico e acabamento em alumínio natural com nariz vermelho.'
+    desc: 'Bubble canopy, laminar-flow wing, distinctive belly radiator, and a natural-metal finish with a red nose.'
   },
   SPITFIRE: {
     key: 'SPITFIRE',
     name: 'SUPERMARINE SPITFIRE MK.IX',
-    role: 'CAÇA INTERCEPTADOR RAF',
+    role: 'RAF INTERCEPTOR',
     span: '11.23 m',
     speed: '650 km/h',
     weapons: '2× Hispano 20mm + 4× .303',
     team: 'ally',
     camoId: 4,
-    desc: 'Inconfundível asa elíptica, motor Rolls-Royce Merlin 66 com hélice quadripá e camuflagem RAF Dark Green / Ocean Grey.'
+    desc: 'Distinctive elliptical wings, Rolls-Royce Merlin 66 with a four-bladed propeller, and RAF Dark Green and Ocean Grey camouflage.'
   },
   B17G: {
     key: 'B17G',
     name: 'BOEING B-17G FLYING FORTRESS',
-    role: 'BOMBARDEIRO PESADO QUADRI-MOTOR',
+    role: 'FOUR-ENGINE HEAVY BOMBER',
     span: '31.62 m',
     speed: '462 km/h',
     weapons: '13× Browning M2 .50 Cal',
     team: 'ally',
     camoId: 5,
-    desc: 'Quatro motores radiais Wright R-1820 Cyclone, torre de queixo Bendix, torre dorsal Sperry, Ball Turret ventral e janelas laterais escalonadas.'
+    desc: 'Four Wright R-1820 Cyclone radial engines, a Bendix chin turret, Sperry upper and ball turrets, and staggered waist windows.'
   },
   B24J: {
     key: 'B24J',
     name: 'CONSOLIDATED B-24J LIBERATOR',
-    role: 'BOMBARDEIRO PESADO DE LONGO ALCANCE',
+    role: 'LONG-RANGE HEAVY BOMBER',
     span: '33.53 m',
     speed: '478 km/h',
     weapons: '10× Browning M2 .50 Cal',
     team: 'ally',
     camoId: 6,
-    desc: 'Asa alta Davis de grande alongamento, empenagem dupla oval característica e fuselagem profunda para missões estratégicas sobre a Europa.'
+    desc: 'High-mounted, high-aspect-ratio Davis wing, distinctive twin oval tail, and deep fuselage for strategic missions over Europe.'
   }
 };
 
@@ -1098,7 +1098,7 @@ class GLBArchiveLoader {
   static parseGLB(arrayBuffer, gl) {
     const dv = new DataView(arrayBuffer);
     if (dv.byteLength < 20 || dv.getUint32(0, true) !== 0x46546c67) {
-      throw new Error('Arquivo GLB inválido');
+      throw new Error('Invalid GLB file');
     }
     let offset = 12;
     let jsonChunk = null, binChunk = null;
@@ -1326,7 +1326,7 @@ class PositionFiringGame {
     this.fireCooldown = 0;
     this.recoilKick = 0;
     this.frameWarningTimer = 0;
-    this.calloutText = 'PRONTO NA POSIÇÃO DE BORESTE (090°). VARRENDO O FLANCO.';
+    this.calloutText = 'READY AT THE STARBOARD STATION (090°). SCANNING THE FLANK.';
     this.calloutTimer = 4.0;
     this.time = 0;
 
@@ -1510,7 +1510,7 @@ class PositionFiringGame {
     document.getElementById('btn-toggle-camo').onclick = () => {
       this.camoMode = this.camoMode === 1 ? 0 : 1;
       document.getElementById('btn-toggle-camo').textContent =
-        this.camoMode === 1 ? '🎨 CAMUFLAGEM: WWII / CRT' : '🎨 CAMUFLAGEM: CRT MONO';
+        this.camoMode === 1 ? '🎨 CAMOUFLAGE: WWII / CRT' : '🎨 CAMOUFLAGE: CRT MONO';
     };
 
     const fileInput = document.getElementById('file-input');
@@ -1537,7 +1537,7 @@ class PositionFiringGame {
       }
       if (loadedCount > 0) {
         this.updateHangarSpecCard();
-        this.triggerCallout(`${loadedCount} MODELO(S) .GLB CARREGADO(S) COM HÉLICES ANIMADAS!`);
+        this.triggerCallout(`${loadedCount} GLB MODELS LOADED WITH ANIMATED PROPELLERS!`);
       }
     };
   }
@@ -1562,7 +1562,7 @@ class PositionFiringGame {
     document.getElementById('spec-speed').textContent = sp.speed;
     document.getElementById('spec-weapons').textContent = sp.weapons;
     const tris = mObj ? Math.round(mObj.mesh.vertCount / 3) : 0;
-    document.getElementById('spec-poly').textContent = `${tris.toLocaleString()} TRIÂNGULOS • ${mObj.props.length} HÉLICE(S)`;
+    document.getElementById('spec-poly').textContent = `${tris.toLocaleString('en')} TRIANGLES • ${mObj.props.length} PROPELLERS`;
     document.getElementById('spec-desc').textContent = sp.desc;
   }
 
@@ -1660,8 +1660,8 @@ class PositionFiringGame {
     this.crossProgress = 0;
     this.crossFromSide = this.waistSide;
     this.crossToSide = -this.waistSide;
-    const destLabel = this.crossToSide > 0 ? 'BORESTE (090°)' : 'BOMBORDO (270°)';
-    this.triggerCallout(`CRUZANDO A CABINE PARA A BROWNING DE ${destLabel}!`);
+    const destLabel = this.crossToSide > 0 ? 'STARBOARD (090°)' : 'PORT (270°)';
+    this.triggerCallout(`CROSSING THE CABIN TO THE ${destLabel}!`);
   }
 
   startCombat(isAttract = false) {
@@ -1687,7 +1687,7 @@ class PositionFiringGame {
     if (!isAttract && this.glCanvas.requestPointerLock) {
       try { this.glCanvas.requestPointerLock(); } catch (_) {}
     }
-    this.triggerCallout('BANDIDOS ÀS 3 E 9 HORAS! DEFENDA O B-17G!');
+    this.triggerCallout('BANDITS AT THREE AND NINE O’CLOCK! DEFEND THE B-17G!');
   }
 
   returnToTitle() {
@@ -1708,9 +1708,9 @@ class PositionFiringGame {
     document.getElementById('touch-bar').classList.remove('active');
     document.getElementById('gameover-screen').style.display = 'flex';
     document.getElementById('go-stats').innerHTML = `
-      ONDA ALCANÇADA: <b>${this.wave}</b><br/>
-      CAÇAS LUFTWAFFE ABATIDOS: <b>${this.kills}</b><br/>
-      PONTUAÇÃO DE COMBATE: <b>${this.score.toLocaleString()}</b>
+      WAVE REACHED: <b>${this.wave}</b><br/>
+      LUFTWAFFE FIGHTERS DOWN: <b>${this.kills}</b><br/>
+      COMBAT SCORE: <b>${this.score.toLocaleString('en')}</b>
     `;
     this.sound.playExplosion(true);
   }
@@ -1823,7 +1823,7 @@ class PositionFiringGame {
     }
     if (this.ammo <= 0) {
       this.ammo = 600;
-      this.triggerCallout('CAIXA DE MUNIÇÃO RECARREGADA (600 PROJÉTEIS .50 CAL)!');
+      this.triggerCallout('AMMUNITION REPLENISHED (600 .50-CALIBER ROUNDS)!');
     }
 
     this.ammo--;
@@ -1871,8 +1871,8 @@ class PositionFiringGame {
         this.crossing = false;
         this.waistSide = this.crossToSide;
         this.aimYaw = 0;
-        const sideName = this.waistSide > 0 ? 'BORESTE (090°)' : 'BOMBORDO (270°)';
-        this.triggerCallout(`EMPUNHANDO BROWNING M2 DE ${sideName}!`);
+        const sideName = this.waistSide > 0 ? 'STARBOARD (090°)' : 'PORT (270°)';
+        this.triggerCallout(`AT THE BROWNING M2, ${sideName}!`);
       }
     }
 
@@ -1946,7 +1946,7 @@ class PositionFiringGame {
 
     if (activeEnemies === 0) {
       this.wave++;
-      this.triggerCallout(`ONDA ${this.wave} DETECTADA! NOVOS INTERCEPTADORES NOS DOIS FLANCOS!`);
+      this.triggerCallout(`WAVE ${this.wave}! NEW INTERCEPTORS ON BOTH FLANKS!`);
       this.spawnWave();
     }
 
@@ -1982,8 +1982,8 @@ class PositionFiringGame {
               this.score += ac.key === 'FW190' ? 500 : 400;
               this.spawnExplosionParticles(ac.pos, 26, [1.0, 0.45, 0.1]);
               this.sound.playExplosion(true);
-              const flank = ac.side > 0 ? 'BORESTE' : 'BOMBORDO';
-              this.triggerCallout(`ALVO ABATIDO NO FLANCO DE ${flank}! (+${ac.key})`);
+              const flank = ac.side > 0 ? 'STARBOARD' : 'PORT';
+              this.triggerCallout(`TARGET DOWN TO ${flank}! (+${ac.key})`);
               this.aircraftList.splice(j, 1);
             }
             break;
@@ -2239,24 +2239,24 @@ class PositionFiringGame {
     ctx.fillStyle = '#3dff7f';
     ctx.font = 'bold 13px Courier New, monospace';
     const posLabel = this.crossing
-      ? 'CRUZANDO CABINE...'
-      : (this.waistSide > 0 ? 'BORESTE (090°)' : 'BOMBORDO (270°)');
-    ctx.fillText(`POSIÇÃO: ${posLabel}`, 26, 35);
-    ctx.fillText(`ONDA: ${this.wave}  |  ABATES: ${this.kills}  |  PONTOS: ${this.score}`, vw * 0.34, 35);
+      ? 'CROSSING THE CABIN…'
+      : (this.waistSide > 0 ? 'STARBOARD (090°)' : 'PORT (270°)');
+    ctx.fillText(`STATION: ${posLabel}`, 26, 35);
+    ctx.fillText(`WAVE: ${this.wave}  |  KILLS: ${this.kills}  |  SCORE: ${this.score}`, vw * 0.34, 35);
 
     ctx.fillStyle = this.hullIntegrity < 35 ? '#ff7b1c' : '#3dff7f';
-    ctx.fillText(`FUSELAGEM: ${this.hullIntegrity}%  |  .50 CAL: ${this.ammo}`, vw - 275, 35);
+    ctx.fillText(`AIRFRAME: ${this.hullIntegrity}%  |  .50 CAL: ${this.ammo}`, vw - 275, 35);
 
     // Flank Radar Indicator (Shows Enemy Fighters on Port vs Starboard)
     const enemiesLeft = this.aircraftList.filter(a => a.team === 'enemy' && a.side < 0).length;
     const enemiesRight = this.aircraftList.filter(a => a.team === 'enemy' && a.side > 0).length;
     if (enemiesLeft > 0) {
       ctx.fillStyle = '#ff9a3c';
-      ctx.fillText(`◀ BOMBORDO: ${enemiesLeft} INIMIGO(S)`, 22, 72);
+      ctx.fillText(`◀ PORT: ${enemiesLeft} HOSTILES`, 22, 72);
     }
     if (enemiesRight > 0) {
       ctx.fillStyle = '#ff9a3c';
-      ctx.fillText(`BORESTE: ${enemiesRight} INIMIGO(S) ▶`, vw - 220, 72);
+      ctx.fillText(`STARBOARD: ${enemiesRight} HOSTILES ▶`, vw - 220, 72);
     }
 
     // Concentric Deflection Ring Gunsight
@@ -2284,7 +2284,7 @@ class PositionFiringGame {
         ctx.fillStyle = '#ff7b1c';
         ctx.font = 'bold 13px Courier New, monospace';
         ctx.textAlign = 'center';
-        ctx.fillText('⚠ TRAVA DE MOLDURA — GIRE PARA FORA OU APERTE [Q] PARA CRUZAR', cx, cy + 106);
+        ctx.fillText('⚠ WINDOW FRAME IN THE WAY — AIM CLEAR OR PRESS Q TO SWITCH SIDES', cx, cy + 106);
         ctx.textAlign = 'left';
       }
     }

@@ -5,9 +5,12 @@ const MAX_AMMO = 600;
 const HEAT_PER_SHOT = .024;
 const HEAT_LOSS_PER_SECOND = .105;
 const HEAT_READY = .38;
-const OVERHEAT_LOCK = 'TRAVA · SUPERAQUECIMENTO';
-const JAM_RELEASE_LOCK = 'PANE · SOLTE O GATILHO E TROQUE DE POSTO';
-const JAM_TRANSFER_LOCK = 'PANE · TROQUE DE POSTO E VOLTE';
+const OVERHEAT_LOCK = 'LOCK · OVERHEAT';
+const JAM_RELEASE_LOCK = 'JAM · RELEASE THE TRIGGER AND SWITCH STATIONS';
+const TRANSFER_LOCK = 'LOCK · STATION TRANSFER';
+const FRAME_LOCK = 'LOCK · FRAME / AIRFRAME';
+const TRAVEL_LOCK = 'LOCK · TRAVEL LIMIT';
+const JAM_TRANSFER_LOCK = 'JAM · SWITCH STATIONS AND RETURN';
 const KILL_POINTS_PER_WAVE = 100;
 const HIT_POINTS_PER_WAVE = 25;
 const WING_LOSS_POINTS = 200;
@@ -663,14 +666,14 @@ class Mission {
   }
 
   firingLock(guns,side,command,human) {
-    if (human && this.cross) return 'TRAVA · TRAVESSIA';
+    if (human && this.cross) return TRANSFER_LOCK;
     const active=this.guns[side];
     if (active.jam) return active.jam==='release'?JAM_RELEASE_LOCK:JAM_TRANSFER_LOCK;
     if (active.overheated) return OVERHEAT_LOCK;
     if ((isWaistPost(side) && command[1]<WAIST_SILL_LIMIT) ||
-        guns.every(gun=>this.cabin.blocked(gun))) return 'TRAVA · MOLDURA / FUSELAGEM';
+        guns.every(gun=>this.cabin.blocked(gun))) return FRAME_LOCK;
     if (!isSperryPost(side) && (postAimRatio(side,command)>=1 ||
-        postAimRatio(side,[active.yaw,active.pitch])>=.9997)) return 'TRAVA · BATENTE';
+        postAimRatio(side,[active.yaw,active.pitch])>=.9997)) return TRAVEL_LOCK;
     return '';
   }
 

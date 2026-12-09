@@ -78,10 +78,10 @@ class Game {
     this.accumulator=0;
     this.time=0;
     this.voice=true;
-    this.language='pt-BR';
+    this.language='en';
     try {
       const saved=localStorage.getItem('b17-gunner-language');
-      if (saved==='en') this.language=saved;
+      if (saved==='pt-BR') this.language=saved;
     } catch { /* The standalone file can run without storage. */ }
     this.setup();
     this.applyLanguage();
@@ -256,7 +256,7 @@ class Game {
   updateAircraftCard() {
     const key=this.key, labels=this.labels;
     const spec=AIRCRAFT_SPECS[key], profile=FLIGHT[key], model=this.renderer.model(key);
-    const [role,description,reference]=this.language==='en'?ENGLISH_AIRCRAFT[key]:[spec.role,spec.desc,profile.reference];
+    const [role,description,reference]=this.language==='pt-BR'?PORTUGUESE_AIRCRAFT[key]:[spec.role,spec.description,profile.reference];
     document.querySelectorAll('.tab-btn').forEach(b=>{
       b.classList.toggle('active',b.dataset.aircraft===key);
       b.setAttribute('aria-pressed',b.dataset.aircraft===key);
@@ -735,7 +735,7 @@ class Game {
     if (!disabled && warning && w>110) {
       ctx.fillStyle='#ffa451';
       ctx.textAlign='center';
-      ctx.fillText(this.language==='en'?ENGLISH_WARNINGS[warning]:warning,w/2,h-23,w-10);
+      ctx.fillText(this.language==='pt-BR'?PORTUGUESE_WARNINGS[warning]:warning,w/2,h-23,w-10);
     }
     ctx.strokeStyle=disabled?'#c65b50':selected?'#8cffa8':'#476457';
     ctx.lineWidth=selected?2:1;

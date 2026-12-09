@@ -44,7 +44,7 @@ class V7Renderer {
   constructor(canvas) {
     this.canvas = canvas;
     const gl = this.gl = canvas.getContext('webgl', {antialias: true, alpha: false});
-    if (!gl) throw Error('WebGL indisponível.');
+    if (!gl) throw Error('WebGL is unavailable.');
     const vertex = `
       attribute vec3 position, normal;
       attribute vec2 uv;

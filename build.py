@@ -345,20 +345,23 @@ def geometry(obj, exterior):
 
 def main():
     source = ROOT / 'src'
-    with zipfile.ZipFile(ROOT / 'Pacote_Completo_B17G_v7_Regenerado.zip') as package:
-        models = {key: base64.b64encode(package.read(f'modelos/{stem}.glb')).decode()
+    with zipfile.ZipFile(ROOT / 'B17G_Asset_Pack_v7.zip') as package:
+        models = {key: base64.b64encode(package.read(f'models/{stem}.glb')).decode()
                   for key, stem in MODELS.items()}
-        cabin = geometry(package.read('originais/B17G.obj'), package.read('modelos/B17G_Exterior.glb'))
+        cabin = geometry(package.read('originals/B17G.obj'), package.read('models/B17G_Exterior.glb'))
     scripts = ['math.js', 'aircraft.js', 'audio.js', 'renderer.js', 'cabin.js', 'flight-instruments.js', 'mission.js',
                'ui.js', 'instruments.js', 'radar.js', 'game.js']
     declarations = f'const V7_MODELS = {json.dumps(models)};\nconst V7_CABIN = {json.dumps(cabin)};'
-    radio = json.loads((source / 'radio-voices.json').read_text())
+    radio = json.loads((source / 'radio-voices.json').read_text(encoding='utf-8'))
     for kind in ('overheat', 'jam'):
         radio[kind] = base64.b64encode((source / f'{kind}-voice.pcm').read_bytes()).decode()
     declarations += f'\nconst RADIO_VOICES = {json.dumps(radio)};'
-    contents = '\n\n'.join((source / name).read_text() for name in scripts)
-    (ROOT / 'index.html').write_text((source / 'page.html').read_text() +
-                                    f'<script>\n"use strict";\n{declarations}\n{contents}\n</script>\n</body>\n</html>\n')
+    contents = '\n\n'.join((source / name).read_text(encoding='utf-8') for name in scripts)
+    page = (source / 'page.html').read_text(encoding='utf-8')
+    (ROOT / 'index.html').write_text(
+        page + f'<script>\n"use strict";\n{declarations}\n{contents}\n</script>\n</body>\n</html>\n',
+        encoding='utf-8',
+    )
 
 
 if __name__ == '__main__':

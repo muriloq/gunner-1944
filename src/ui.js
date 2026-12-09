@@ -37,32 +37,32 @@ const UI = {
   }
 };
 
-const ENGLISH_WARNINGS = {
-  [OVERHEAT_LOCK]:'LOCK · OVERHEAT',
-  [JAM_RELEASE_LOCK]:'JAM · RELEASE THE TRIGGER AND SWITCH STATIONS',
-  [JAM_TRANSFER_LOCK]:'JAM · SWITCH STATIONS AND RETURN',
-  'TRAVA · TRAVESSIA':'LOCK · STATION TRANSFER',
-  'TRAVA · MOLDURA / FUSELAGEM':'LOCK · FRAME / AIRFRAME',
-  'TRAVA · BATENTE':'LOCK · TRAVEL LIMIT'
+const PORTUGUESE_WARNINGS = {
+  [OVERHEAT_LOCK]:'TRAVA · SUPERAQUECIMENTO',
+  [JAM_RELEASE_LOCK]:'PANE · SOLTE O GATILHO E TROQUE DE POSTO',
+  [JAM_TRANSFER_LOCK]:'PANE · TROQUE DE POSTO E VOLTE',
+  [TRANSFER_LOCK]:'TRAVA · TRAVESSIA',
+  [FRAME_LOCK]:'TRAVA · MOLDURA / FUSELAGEM',
+  [TRAVEL_LOCK]:'TRAVA · BATENTE'
 };
 
-const ENGLISH_AIRCRAFT = {
-  FW190:['LUFTWAFFE INTERCEPTOR',
-    'Armored BMW 801 radial engine, short nose with a yellow Western Front identification ring, and high-speed frontal and flank attacks on B-17 formations.',
-    'A-8 Normaljäger, 13 Nov 1943 · 178.9 m/s at 6,300 m · test weight and power unspecified'],
-  BF109:['ESCORT FIGHTER / INTERCEPTOR',
-    'Narrow fuselage with an inverted Daimler-Benz DB 605, side-mounted supercharger intake, and fast diving attacks on bomber flanks.',
-    'G-6 W.Nr. 16476 · 169.4 m/s at 6,420 m · 3,260 kg at takeoff for the ceiling test · combat power 2,600 RPM / 1.3 ata'],
-  P51D:['USAAF ESCORT FIGHTER (EIGHTH AIR FORCE)',
-    'Bubble canopy, laminar-flow wings, distinctive belly radiator and a natural-metal finish with a red nose.',
-    '197.6 m/s at 7,925 m · 4,427 kg at takeoff · 3,000 RPM / 67 inHg, WEP'],
-  SPITFIRE:['RAF INTERCEPTOR',
-    'Elliptical wings, Rolls-Royce Merlin 61 with a four-bladed propeller, and RAF Dark Green and Ocean Grey camouflage.',
-    'F Mk IX BF.274, Merlin 61 · 3,393 kg without a drop tank · 180.2 m/s at 8,352 m at 3,000 RPM / +15.2 psi'],
-  B17G:['FOUR-ENGINE HEAVY BOMBER',
-    'Four Wright R-1820 Cyclone radial engines, Bendix chin turret, upper and ball Sperry turrets, and staggered waist windows.',
-    '128.3 m/s at 7,620 m · 10,851 m ceiling · test weight and power unpublished'],
-  B24J:['LONG-RANGE HEAVY BOMBER',
-    'High-aspect-ratio Davis wing, distinctive twin tail, and deep fuselage for strategic missions over Europe.',
-    '129.6 m/s at 7,620 m · published gross weight of 29,484 kg · test power unpublished']
+const PORTUGUESE_AIRCRAFT = {
+  FW190:['CAÇA INTERCEPTADOR LUFTWAFFE',
+    'Motor radial BMW 801 blindado, nariz curto com anel amarelo de frente ocidental e ataque frontal/lateral em alta velocidade contra formações de B-17.',
+    'Normaljäger A-8 de 13/11/1943 · 178,9 m/s a 6.300 m · peso/potência do resumo não declarados'],
+  BF109:['CAÇA DE ESCOLTA / INTERCEPTAÇÃO',
+    'Fuselagem estreita com motor invertido Daimler-Benz DB 605, tomada de ar lateral do supercompressor e mergulhos rápidos nos flancos do bombardeiro.',
+    'G-6 W.Nr. 16476 · 169,4 m/s a 6.420 m · 3.260 kg na decolagem do ensaio de teto · potência de combate 2.600 RPM / 1,3 ata'],
+  P51D:['CAÇA DE ESCOLTA USAAF (8TH AF)',
+    'Canopy em bolha de visão total, asa de fluxo laminar, radiador ventral característico e acabamento em alumínio natural com nariz vermelho.',
+    '197,6 m/s a 7.925 m · 4.427 kg na decolagem · 3.000 RPM / 67 inHg, WEP'],
+  SPITFIRE:['CAÇA INTERCEPTADOR RAF',
+    'Inconfundível asa elíptica, motor Rolls-Royce Merlin 61 com hélice quadripá e camuflagem RAF Dark Green / Ocean Grey.',
+    'F Mk IX BF.274, Merlin 61 · 3.393 kg sem tanque externo · 180,2 m/s a 8.352 m a 3.000 RPM / +15,2 psi'],
+  B17G:['BOMBARDEIRO PESADO QUADRI-MOTOR',
+    'Quatro motores radiais Wright R-1820 Cyclone, torre de queixo Bendix, torres Sperry dorsal e ventral e janelas laterais escalonadas.',
+    '128,3 m/s a 7.620 m · 10.851 m de teto · peso/potência do ensaio de velocidade não publicados'],
+  B24J:['BOMBARDEIRO PESADO DE LONGO ALCANCE',
+    'Asa alta Davis de grande alongamento, empenagem dupla oval característica e fuselagem profunda para missões estratégicas sobre a Europa.',
+    '129,6 m/s a 7.620 m · 29.484 kg brutos publicados · potência do ensaio não publicada']
 };
