@@ -64,7 +64,7 @@ const AIRCRAFT_SPECS = {
 const FLIGHT = {
   B17G: {
     speed: [[0,104],[7620,128.3],[10851,111]], climb: [[0,7],[7620,4],[10851,.508]],
-    ceiling:10851, stall:46, cruise:86, acceleration:1.75, brake:2.4, descent:16, roll:22, bank:32,
+    ceiling:10851, stall:46, cruise:86, acceleration:1.75, brake:2.4, descent:16, roll:12, bank:32,
     reference:'128,3 m/s a 7.620 m · 10.851 m de teto · peso/potência do ensaio de velocidade não publicados'
   },
   B24J: {

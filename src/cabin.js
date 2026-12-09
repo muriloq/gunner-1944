@@ -28,6 +28,8 @@ const CHIN_SIGHT_CENTER = [0,.26,14.50];
 const CHIN_SIGHT_DISTANCE = .38;
 const CHIN_HOUSING_ORIGIN = [0,-.82,13.40];
 const GUN_POSTS = [1,-1,0,CHIN_POST,DORSAL_POST,BALL_POST];
+const TURRET_HIT_LIMIT = 2;
+const turretDisabled = gun => gun.directHits>=TURRET_HIT_LIMIT;
 const POST_LIMITS = {
   1:[[-GUN_LIMIT,GUN_LIMIT],[WAIST_SILL_LIMIT,GUN_LIMIT]],
   '-1':[[-GUN_LIMIT,GUN_LIMIT],[WAIST_SILL_LIMIT,GUN_LIMIT]],
@@ -201,19 +203,19 @@ function makeCheyenne(renderer) {
   });
   const fairing=shape(renderer,metal,g=>{
     for (const sign of [-1,1]) {
-      meshPanel(g,(u,v)=>V.mix(side(sign,u,0),[sign*lerp(.301,.35,u),lerp(.582,.491,u),lerp(-6.949,-6.624,u)],v),
+      meshPanel(g,(u,v)=>V.mix(side(sign,u,0),[sign*lerp(.28,.335,u),lerp(.642,.617,u),lerp(-6.949,-6.624,u)],v),
         32,12);
     }
   });
   const backing=shape(renderer,dark,g=>{
     const panel=(u,v)=>{
-      const x=(u*2-1)*lerp(.205,.323,v);
-      return [x,lerp(.257,.647,v),-6.720+.042*(1-u*4*(1-u))];
+      const across=u*2-1;
+      return [across*lerp(.12,.19,v),lerp(.29,.647,v),-6.16+.025*across*across];
     };
     meshPanel(g,panel,36,12);
   });
   const shield=shape(renderer,metal,g=>{
-    ellipsoidSkin(g,[0,-.125,-.172],[.333,.214,.254],48,96);
+    ellipsoidSkin(g,[0,-.125,-.172],[.278,.214,.254],48,96);
     const slots=twinGunPorts(.12,.070,p=>-.065-p[2],p=>p[1]+.304);
     cutMeshOpenings(g,[[p=>p[2]+.110],...slots]);
   });
@@ -221,32 +223,36 @@ function makeCheyenne(renderer) {
     const z=-.126, scale=Math.sqrt(1-((z+.172)/.254)**2);
     const rim=Array.from({length:96},(_,i)=>{
       const a=i*Math.PI/48;
-      return [.333*scale*Math.cos(a),-.125+.214*scale*Math.sin(a),z];
+      return [.278*scale*Math.cos(a),-.125+.214*scale*Math.sin(a),z];
     });
     roundedFrame(g,rim,[0,0,1],.027,.024,true);
     cutMeshOpenings(g,twinGunPorts(.12,.070,p=>-.065-p[2]));
     // The flange behind the face joins all three shield panels.
     meshPanel(g,(u,v)=>{
       const a=u*2*Math.PI;
-      return [lerp(.324,.361,v)*Math.cos(a),-.088+lerp(.244,.276,v)*Math.sin(a),lerp(-.116,-.077,v)];
+      return [lerp(.269,.293,v)*Math.cos(a),-.088+lerp(.244,.276,v)*Math.sin(a),lerp(-.116,-.077,v)];
     },112,5);
   });
   const trays=shape(renderer,[.26,.26,.20,1],g=>{
     for (const hand of [-1,1]) {
-      const x=hand*.237;
-      g.beam([x,.312,-6.05],[x,.312,-6.80],.113,.032);
-      for (const side of [-1,1]) g.beam([x+side*.057,.337,-6.05],[x+side*.057,.337,-6.80],.016,.038);
-      g.beam([hand*.287,.339,-6.74],[hand*.26,.62,-6.52],.022);
+      const x=hand*.129;
+      g.beam([x,.322,-6.05],[x,.322,-6.59],.093,.032);
+      for (const side of [-1,1]) g.beam([x+side*.046,.344,-6.05],[x+side*.046,.344,-6.59],.013,.035);
     }
   });
   const feeds=shape(renderer,[.45,.36,.22,1],g=>{
-    for (const side of [-1,1]) for (let i=0;i<23;i++) {
-      const x=side*.237, z=-6.08-i*.030;
+    for (const side of [-1,1]) for (let i=0;i<19;i++) {
+      const x=side*.129, z=-6.06-i*.029;
       g.cylinder([x-.045,.341,z],[x+.027,.341,z],.008,10,.008);
       g.cylinder([x+.027,.341,z],[x+.045,.341,z],.008,10,.003);
     }
   });
-  return {glazing,frame,fairing,backing,shield,shieldRim,trays,feeds};
+  const floor=shape(renderer,dark,g=>{
+    g.beam([0,.292,-6.07],[0,.292,-6.66],.275,.037);
+    g.beam([0,.309,-6.54],[0,.397,-6.78],.038);
+    g.beam([-.096,.397,-6.78],[.096,.397,-6.78],.022,.024);
+  });
+  return {glazing,frame,fairing,backing,shield,shieldRim,trays,feeds,floor};
 }
 
 function barrelJacket(g,radius,start,end) {
@@ -687,6 +693,7 @@ class WaistCabin {
     this.liner = renderer.generated(V7_CABIN.liner,[.33,.40,.28]);
     this.frames = renderer.generated(V7_CABIN.frames,[.44,.49,.36]);
     this.tailFin = renderer.generated(V7_CABIN.tailFin,[.56,.60,.55]);
+    this.tailplanes = renderer.generated(V7_CABIN.tailplanes,[.56,.60,.55]);
     this.outerFuselage = renderer.generated(V7_CABIN.outerFuselage,[.56,.60,.55]);
     this.ballCollar = renderer.generated(V7_CABIN.ballCollar,[.35,.39,.35]);
     this.dorsalCollar = renderer.generated(V7_CABIN.dorsalCollar,[.35,.39,.35]);
@@ -732,13 +739,18 @@ class WaistCabin {
     const shellParts = [{positions:this.liner.positions,matrix:B17_ROOT,name:'lining'},
       {positions:this.frames.positions,matrix:B17_ROOT,name:'frame'}];
     this.windowCollider = new TriangleCollider(shellParts);
+    const cheyenne=makeCheyenne(renderer);
     const exteriorParts = this.exterior.items.filter(({name,i,mesh}) =>
-      (this.showExterior(name) || name==='Exterior_chin_fairing' || name==='Exterior_tail_glass') &&
+      (this.showExterior(name) || name==='Exterior_chin_fairing') &&
       this.exterior.rest.visible[i] && !name.startsWith('Exterior_prop_') && mesh.count)
       .map(({name,i,mesh}) => ({name,positions:mesh.positions,matrix:multiply(B17_ROOT,this.exterior.rest.world[i])}));
     this.structure = new TriangleCollider([...exteriorParts,
       {name:'Exterior_fuselage',positions:this.shell.positions,matrix:B17_ROOT},
-      {name:'Exterior_fin',positions:this.tailFin.positions,matrix:B17_ROOT}]);
+      {name:'Exterior_fin',positions:this.tailFin.positions,matrix:B17_ROOT},
+      {name:'Exterior_tailplanes',positions:this.tailplanes.positions,matrix:B17_ROOT},
+      {name:'Cheyenne_glazing',positions:cheyenne.glazing.positions},
+      {name:'Cheyenne_frame',positions:cheyenne.frame.positions},
+      {name:'Cheyenne_fairing',positions:cheyenne.fairing.positions}]);
     const {nodes,extras} = this.interior.doc;
     this.starboardAmmoBox = nodes.findIndex(node=>node.name==='Waist_starboard_ammo_box');
     this.stations = V7_CABIN.stations.map(info => {
@@ -759,7 +771,7 @@ class WaistCabin {
       const child = suffix => nodes.findIndex(n=>n.name===name+suffix);
       return {side,base,baseIndex,toGame:multiply(B17_ROOT,trs(base)),offset:child('_inboard_offset'),
         traverse:child('_traverse'),elevation:child('_elevation'),flash:child('_flash'),
-        receiver:child('_receiver')};
+        receiver:child('_receiver'),grips:child('_grips')};
     });
     this.tail=twinStations('Tail',0);
     this.chin=twinStations('Chin',CHIN_POST);
@@ -872,7 +884,6 @@ class WaistCabin {
       const [,y,z]=TAIL_REFLECTOR, low=y-TAIL_GLASS_HALF_HEIGHT, high=y+TAIL_GLASS_HALF_HEIGHT;
       g.quad([-.052,low,z],[.052,low,z],[.052,high,z],[-.052,high,z]);
     },null,null,.45);
-    const cheyenne=makeCheyenne(renderer);
     this.cheyenneGlazing=cheyenne.glazing;
     this.tailFrame=cheyenne.frame;
     this.tailFairing=cheyenne.fairing;
@@ -881,6 +892,7 @@ class WaistCabin {
     this.tailShieldRim=cheyenne.shieldRim;
     this.tailTrays=cheyenne.trays;
     this.tailFeeds=cheyenne.feeds;
+    this.tailFloor=cheyenne.floor;
     this.supports = this.stations.map(s => shape(renderer,[.32,.35,.27,1],g => {
       const x = s.side*Math.abs(s.base.translation[0]), z = V7_CABIN.waistOrigin-s.base.translation[2];
       const wallX = x+s.side*.49, supportY=s.base.translation[1]-.19, innerX=wallX-s.side*.048;
@@ -905,14 +917,14 @@ class WaistCabin {
   showExterior(name) {
     return !name.startsWith('ExteriorGun_') && name !== 'Exterior_fuselage' && name!=='Exterior_chin_fairing' &&
       !exteriorSperryPart(name) && name !== 'Exterior_tail_glass' &&
-      name !== 'Exterior_fin' && !name.startsWith('Exterior_Waist_');
+      name !== 'Exterior_fin' && !name.startsWith('Exterior_tailplane_') && !name.startsWith('Exterior_Waist_');
   }
 
   showInterior(name) {
     return name !== 'Interior_lining' && name !== 'Interior_ribs' &&
       name !== 'Interior_longitudinal_stringers' && name !== 'Waist_floor' && name !== 'Tail_gunner_seat' &&
-      name !== 'BallTurret_access_ring' &&
-      !/^Tail_(left|right)_barrel$/.test(name) &&
+      name !== 'BallTurret_access_ring' && name !== 'Tail_floor' &&
+      !/^Tail_(left|right)_(barrel|yoke)$/.test(name) &&
       !/^Chin_(left|right)_(barrel|grips|yoke)$/.test(name) && !/^(Dorsal|Ball)_(left|right)(_|$)/.test(name) &&
       !name.startsWith('Interior_Waist_') && !name.startsWith('Bulkhead_doorframe_1.55') &&
       !name.startsWith('Bulkhead_doorframe_5.55');
@@ -995,6 +1007,56 @@ class WaistCabin {
     return this.windowCollider.hit(gun.origin,V.add(gun.origin,V.scale(gun.direction,1.32)));
   }
 
+  visibleFrom(eye,point) {
+    return !this.structure.hit(eye,point,name=>!/glass|glazing/i.test(name));
+  }
+
+  turretHousingPose(side,yaw,pitch) {
+    if (side===CHIN_POST) return attitude(yaw,0,0,CHIN_HOUSING_ORIGIN);
+    const pivot=SPERRY_PIVOT[side];
+    return side===DORSAL_POST?attitude(yaw,0,0,V.add(pivot,[0,-.23,0])):attitude(yaw,pitch,0,pivot);
+  }
+
+  turretHitParts(state) {
+    if (!this.turretColliders) {
+      const meshCollider=(name,meshes)=>new TriangleCollider(meshes.map(({positions})=>({name,positions})));
+      const s=this.sperry;
+      this.turretColliders={
+        [CHIN_POST]:meshCollider('Bendix',[this.chinHousing,this.chinCovers,this.chinFlange,this.chinPanel]),
+        [DORSAL_POST]:meshCollider('Sperry_dorsal',[s.dome,s.domeFrame,s.dorsalSkirt]),
+        [BALL_POST]:meshCollider('Sperry_ventral',[s.ball,s.ballGlass,s.ballBezel,s.ballWindow]),
+        ballMount:meshCollider('Sperry_ventral_mount',[s.ballBearing,s.ballHanger]),
+        waist:meshCollider('Waist_Browning',[this.turretBarrel,this.frontSight,this.rearSight]),
+        tail:meshCollider('Cheyenne_Browning',[this.turretBarrel]),
+        tailShield:meshCollider('Cheyenne_shield',[this.tailShield,this.tailShieldRim]),
+        chinBarrel:meshCollider('Bendix_Browning',[this.chinBarrel]),
+        sperryBarrel:meshCollider('Sperry_Browning',[s.gunBody])
+      };
+    }
+    const colliders=this.turretColliders;
+    return GUN_POSTS.flatMap(side=>{
+      const {yaw,pitch,recoil}=state[side];
+      const barrel=isWaistPost(side)?colliders.waist:side===0?colliders.tail:
+        side===CHIN_POST?colliders.chinBarrel:colliders.sperryBarrel;
+      const parts=this.gunsAt(side).map(station=>({side,collider:barrel,matrix:this.gun(station,yaw,pitch,recoil).bore}));
+      if (colliders[side]) parts.push({side,collider:colliders[side],matrix:this.turretHousingPose(side,yaw,pitch)});
+      if (side===0) parts.push({side,collider:colliders.tailShield,matrix:this.tailShieldPose(yaw)});
+      if (side===BALL_POST) parts.push({side,collider:colliders.ballMount,matrix:this.turretHousingPose(side,yaw,0)});
+      return parts;
+    });
+  }
+
+  enemyImpact(from,to,turrets) {
+    let hit=this.structure.hit(from,to,name=>name!=='Exterior_chin_fairing');
+    if (hit?.name.startsWith('Cheyenne_')) hit.side=0;
+    for (const {side,matrix,collider} of turrets) {
+      const localFrom=inversePoint(matrix,from), localTo=inversePoint(matrix,to);
+      const contact=collider.hit(localFrom,localTo);
+      if (contact && (!hit || contact.t<hit.t)) hit={...contact,side};
+    }
+    return hit;
+  }
+
   draw(root, state, time) {
     const r = this.renderer, native = multiply(root,B17_ROOT), nodes=this.interior.doc.nodes;
     r.queueModel(this.exterior,native,time,{filter:name => this.showExterior(name),paint:5});
@@ -1002,6 +1064,7 @@ class WaistCabin {
     r.queue(this.liner,native);
     r.queue(this.frames,native);
     r.queue(this.tailFin,native,5);
+    r.queue(this.tailplanes,native,5);
     r.queue(this.ballCollar,native);
     r.queue(this.dorsalCollar,native);
     r.queue(this.cheyenneGlazing,root);
@@ -1010,6 +1073,7 @@ class WaistCabin {
     r.queue(this.tailBacking,root);
     r.queue(this.tailTrays,root);
     r.queue(this.tailFeeds,root);
+    r.queue(this.tailFloor,root);
     this.details.forEach(mesh => r.queue(mesh,root));
     this.supports.forEach(mesh => r.queue(mesh,root));
     const pose = nodes.map(n => ({...n}));
@@ -1050,8 +1114,10 @@ class WaistCabin {
     };
     const tailMounts=this.tail.map(station=>{
       // Keep the blockout receiver lower around the bore so it clears the sight picture.
-      pose[station.receiver].scale=[1,.68,1];
-      pose[station.receiver].translation=[0,BARREL_LINE[0][1]*(1-.68),0];
+      pose[station.receiver].scale=[.56,.58,.61];
+      pose[station.receiver].translation=[0,BARREL_LINE[0][1]*(1-.58),0];
+      pose[station.grips].scale=[.40,.60,.50];
+      pose[station.grips].translation=[0,.023,0];
       return animateTwin(station,state[0]);
     });
     const sight=this.tailSightPose(tailMounts);
@@ -1074,19 +1140,19 @@ class WaistCabin {
     const r=this.renderer, parts=this.sperry;
     const pivot=SPERRY_PIVOT[side];
     if (side===DORSAL_POST) {
-      const dome=multiply(root,attitude(g.yaw,0,0,V.add(pivot,[0,-.23,0])));
+      const dome=multiply(root,this.turretHousingPose(side,g.yaw,g.pitch));
       r.queue(parts.dome,dome);
       r.queue(parts.domeFrame,dome);
       r.queue(parts.dorsalSkirt,dome);
       r.queue(parts.dorsalStand,dome);
       r.queue(parts.dorsalBins,dome);
     } else {
-      const ball=multiply(root,attitude(g.yaw,g.pitch,0,pivot));
+      const ball=multiply(root,this.turretHousingPose(side,g.yaw,g.pitch));
       r.queue(parts.ball,ball);
       r.queue(parts.ballGlass,ball);
       r.queue(parts.ballBezel,ball);
       r.queue(parts.ballWindow,ball);
-      const bearing=multiply(root,attitude(g.yaw,0,0,pivot));
+      const bearing=multiply(root,this.turretHousingPose(side,g.yaw,0));
       r.queue(parts.ballBearing,bearing);
       r.queue(parts.ballHanger,bearing);
       if (interior) {
@@ -1112,16 +1178,20 @@ class WaistCabin {
   }
 
   drawChinHousing(root,yaw) {
-    const housing=multiply(root,attitude(yaw,0,0,CHIN_HOUSING_ORIGIN));
+    const housing=multiply(root,this.turretHousingPose(CHIN_POST,yaw,0));
     this.renderer.queue(this.chinHousing,housing,5);
     this.renderer.queue(this.chinCovers,housing);
     this.renderer.queue(this.chinFlange,housing);
     this.renderer.queue(this.chinPanel,housing);
   }
 
-  drawTailShield(root,yaw) {
+  tailShieldPose(yaw) {
     const mounts=this.tail.map(station=>this.gun(station,yaw,0).mount);
-    const shield=multiply(root,this.tailSightPose(mounts));
+    return this.tailSightPose(mounts);
+  }
+
+  drawTailShield(root,yaw) {
+    const shield=multiply(root,this.tailShieldPose(yaw));
     this.renderer.queue(this.tailShield,shield,5);
     this.renderer.queue(this.tailShieldRim,shield);
   }
@@ -1133,6 +1203,7 @@ class WaistCabin {
     this.renderer.queue(this.ballCollar,native);
     this.renderer.queue(this.dorsalCollar,native);
     this.renderer.queue(this.tailFin,native,5);
+    this.renderer.queue(this.tailplanes,native,5);
     this.drawChinHousing(cabinRoot,0);
     this.renderer.queue(this.cheyenneGlazing,cabinRoot);
     this.renderer.queue(this.tailFrame,cabinRoot);

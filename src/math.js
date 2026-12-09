@@ -136,7 +136,7 @@ class TriangleCollider {
     });
   }
 
-  hit(from,to) {
+  hit(from,to,include=null) {
     const d=V.sub(to,from);
     let t=1, name=null;
     function visit(node,part) {
@@ -160,7 +160,7 @@ class TriangleCollider {
         }
       }
     }
-    for (const part of this.parts) visit(part.tree,part.name);
+    for (const part of this.parts) if (!include || include(part.name)) visit(part.tree,part.name);
     return name ? {t,name} : null;
   }
 }

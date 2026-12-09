@@ -325,9 +325,18 @@ def geometry(obj, exterior):
     outer = remove_volume(glb_triangles(exterior, 'Exterior_fuselage'), belly) + keep_volume(raw, belly)
     roof = axis_planes([(1, .53, 1), (2, DORSAL_NATIVE_Z-.76, 1), (2, DORSAL_NATIVE_Z+.76, -1)])
     outer = turret_recesses(remove_volume(outer, roof) + keep_volume(raw, roof))
-    fin = cut(glb_triangles(exterior, 'Exterior_fin'), [(2, 9.83, 1), (1, .91, -1)])
+    fin = cut(glb_triangles(exterior, 'Exterior_fin'), [(2, 9.83, 1), (1, .927, -1)])
+    # The v7 stabilizer roots extend through the rear gunner's compartment.
+    # Taper the relief toward the leading edge and keep the outer tailplanes.
+    tailplanes = []
+    for side in (-1, 1):
+        root_relief = [lambda p: p[2] - 10.20,
+                       lambda p, side=side: .43 + side*p[0],
+                       lambda p, side=side: .25 + .48*(p[2]-10.20) + side*p[0]]
+        tailplanes.extend(remove_volume(glb_triangles(exterior, f'Exterior_tailplane_{side}'), root_relief))
     ball = dict(center=[0, -1.05, WAIST_ORIGIN-BALL_NATIVE_Z], radius=BALL_OPENING_RADIUS, sides=BALL_OPENING_SIDES)
     return dict(shell=mesh(shell), liner=mesh(liner), frames=mesh(trim), tailFin=mesh(fin),
+                tailplanes=mesh(tailplanes),
                 outerFuselage=mesh(outer), ballMount=ball, waistFraming=waist_framing(liner_raw),
                 ballCollar=mesh(turret_collar(raw, BALL_NATIVE_Z, BALL_OPENING_RADIUS, .601, -.78, False)),
                 dorsalCollar=mesh(turret_collar(raw, DORSAL_NATIVE_Z, DORSAL_OPENING_RADIUS, .648, .984, True)),

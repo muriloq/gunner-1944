@@ -3,6 +3,143 @@ const ASI_SCALE = [[0,-145],[50,-117],[100,-78],[150,-33],[200,10],[250,49],
   [300,80],[350,105],[400,125],[450,143],[500,158]];
 const VSI_SCALE = [[0,0],[500,34],[1000,65],[2000,108],[4000,151],[6000,174]];
 
+const SCHEMATIC_CAMERA = viewMatrix([20,26,22],V.unit([-20,-26,-22]),UP);
+const SCHEMATIC_CENTER = [0,0,4];
+const PLAN_PROJECTION = {x:[3.86,0,0],y:[0,0,-4.40],depth:UP,origin:[80,72.6]};
+const PROFILE_PROJECTION = {x:[0,0,6.28],y:[0,-4.30,0],depth:[-1,0,0],origin:[54.88,141]};
+const OUTLINE_DIRECTIONS = Array.from({length:24},(_,i)=>{
+  const angle=i*Math.PI/12;
+  return [Math.cos(angle),Math.sin(angle)];
+});
+
+function airframeSupport(tree,axis) {
+  const positive=axis.map(value=>value>=0);
+  const bound=node=>
+    axis[0]*(positive[0]?node.max[0]:node.min[0])+
+    axis[1]*(positive[1]?node.max[1]:node.min[1])+
+    axis[2]*(positive[2]?node.max[2]:node.min[2]);
+  let best=-Infinity;
+  function visit(node,limit) {
+    if (limit<=best) return;
+    if (node.triangles) {
+      for (const {a,e,f} of node.triangles) {
+        const first=V.dot(a,axis);
+        best=Math.max(best,first,first+V.dot(e,axis),first+V.dot(f,axis));
+      }
+      return;
+    }
+    const left=bound(node.left), right=bound(node.right);
+    if (left>=right) {
+      visit(node.left,left);
+      visit(node.right,right);
+    } else {
+      visit(node.right,right);
+      visit(node.left,left);
+    }
+  }
+  visit(tree,bound(tree));
+  return best;
+}
+
+function projectDamageAirframe(parts,{x,y,depth,origin}) {
+  const project=point=>[origin[0]+V.dot(point,x),origin[1]+V.dot(point,y)];
+  const axes=OUTLINE_DIRECTIONS.map(([a,b])=>V.add(V.scale(x,a),V.scale(y,b)));
+  const silhouette=new Path2D();
+  const layers=parts.map(({tree,name})=>{
+    // Intersect adjacent supporting lines. Every collision triangle lies inside
+    // its part's projected outline, including points at the extreme edges.
+    const edges=axes.map(axis=>airframeSupport(tree,axis));
+    const outline=new Path2D();
+    for (const [i,[a,b]] of OUTLINE_DIRECTIONS.entries()) {
+      const j=(i+1)%edges.length, [c,d]=OUTLINE_DIRECTIONS[j];
+      const det=a*d-b*c;
+      const px=origin[0]+(edges[i]*d-b*edges[j])/det;
+      const py=origin[1]+(a*edges[j]-edges[i]*c)/det;
+      if (i===0) outline.moveTo(px,py);
+      else outline.lineTo(px,py);
+    }
+    outline.closePath();
+    silhouette.addPath(outline);
+    const center=V.mix(tree.min,tree.max,.5);
+    const color=/glass|glazing|cockpit/.test(name)?'#648780':
+      /wing|tailplane|fin/.test(name)?'#709881':/engine/.test(name)?'#a3b59c':'#8ba994';
+    return {outline,color,z:V.dot(center,depth)};
+  });
+  layers.sort((a,b)=>a.z-b.z);
+  return {layers,silhouette,project};
+}
+
+function drawAirframeOutline(ctx,view,shaded) {
+  ctx.lineWidth=shaded?.65:.7;
+  ctx.strokeStyle=shaded?'#354f40':'#71967d';
+  for (const {outline,color} of view.layers) {
+    ctx.fillStyle=shaded?color:'#324c3d';
+    ctx.fill(outline);
+    ctx.stroke(outline);
+  }
+}
+
+function damageAirframeViews(parts) {
+  return {parts,plan:projectDamageAirframe(parts,PLAN_PROJECTION),
+    profile:projectDamageAirframe(parts,PROFILE_PROJECTION)};
+}
+
+function drawImpactMarks(ctx,impacts,time,{project,silhouette}) {
+  ctx.save();
+  ctx.clip(silhouette);
+  ctx.lineWidth=1;
+  for (const {point,time:hitTime} of impacts) {
+    const [x,y]=project(point);
+    const recent=clamp(1-(time-hitTime)/1.2,0,1);
+    if (recent>0) {
+      ctx.strokeStyle=`rgba(255,106,74,${recent*.75})`;
+      dialCircle(ctx,x,y,3+4*(1-recent));
+      ctx.stroke();
+    }
+    ctx.fillStyle=recent>0?'#ffe0ac':'#fa6a5b';
+    ctx.strokeStyle='#50201d';
+    dialCircle(ctx,x,y,2.1+recent);
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawAttitudeModel(ctx,views,plane,x,y,w,h,label,impacts=[],time=0) {
+  const scale=Math.min(w-8,(h-14)*1.20)/32;
+  // Subpixel attitude changes need no new outline at the instrument's size.
+  const step=radians(.5);
+  const angles=[plane.yaw,plane.pitch,plane.roll].map(angle=>Math.round(angle/step)*step);
+  const key=[scale,...angles].join(',');
+  if (views.attitude?.key!==key) {
+    const view=multiply(SCHEMATIC_CAMERA,attitude(...angles,[0,0,0]));
+    const horizontal=V.scale([view[0],view[4],view[8]],scale);
+    const vertical=V.scale([view[1],view[5],view[9]],-scale);
+    const projected=projectDamageAirframe(views.parts,{x:horizontal,y:vertical,depth:[view[2],view[6],view[10]],
+      origin:[-V.dot(SCHEMATIC_CENTER,horizontal),-V.dot(SCHEMATIC_CENTER,vertical)]});
+    views.attitude={key,projected};
+  }
+  ctx.save();
+  ctx.translate(x,y);
+  ctx.fillStyle='#102018';
+  ctx.fillRect(0,0,w,h);
+  ctx.strokeStyle='#476255';
+  ctx.lineWidth=1;
+  ctx.strokeRect(.5,.5,w-1,h-1);
+  ctx.font='bold 9px monospace';
+  ctx.textAlign='left';
+  ctx.textBaseline='alphabetic';
+  ctx.fillStyle='#b4d8ba';
+  ctx.fillText(label,5,12,w-10);
+  ctx.beginPath();
+  ctx.rect(1,14,w-2,h-15);
+  ctx.clip();
+  ctx.translate(w*.5,14+(h-14)*.5);
+  drawAirframeOutline(ctx,views.attitude.projected,true);
+  drawImpactMarks(ctx,impacts,time,views.attitude.projected);
+  ctx.restore();
+}
+
 const STATION_DIAGRAM = [
   {side:CHIN_POST,plan:[80,13],profile:[145,147]},
   {side:DORSAL_POST,plan:[80,31],profile:[113,126]},
@@ -12,8 +149,8 @@ const STATION_DIAGRAM = [
   {side:0,plan:[80,100],profile:[17,142]}
 ];
 
-function drawStationDiagram(ctx,active,width,y,height,labels,
-  scale=Math.min(width<590?.81:1,Math.max(.58,(height-y-20)/172)),x=width-14-160*scale) {
+function drawStationDiagram(ctx,views,active,width,y,height,labels,
+  scale=Math.min(width<590?.81:1,Math.max(.58,(height-y-20)/172)),x=width-14-160*scale,impacts=[],time=0) {
   ctx.save();
   ctx.translate(x,y);
   ctx.scale(scale,scale);
@@ -31,32 +168,13 @@ function drawStationDiagram(ctx,active,width,y,height,labels,
   ctx.strokeStyle='#365343';
   ctx.stroke();
 
-  const trace=(points,close=true)=>{
-    ctx.beginPath();
-    ctx.moveTo(...points[0]);
-    for (const point of points.slice(1)) ctx.lineTo(...point);
-    if (close) ctx.closePath();
-    ctx.fillStyle='#263e30';
-    ctx.fill();
-    ctx.strokeStyle='#71967d';
-    ctx.stroke();
-  };
-  trace([[80,6],[76,9],[73,18],[72,41],[31,48],[18,56],[20,64],[71,57],[73,87],
-    [56,93],[52,99],[77,96],[80,104],[83,96],[108,99],[104,93],[87,87],[89,57],
-    [140,64],[142,56],[129,48],[88,41],[87,18],[84,9]]);
-  for (const x of [38,56,104,122]) {
-    ctx.fillStyle='#526d59'; ctx.fillRect(x-2,46,4,13);
-    ctx.fillRect(x-4,45,8,1);
-  }
-  trace([[150,106],[147,101],[139,99],[134,95],[120,95],[111,100],[39,101],
-    [28,100],[18,91],[14,90],[13,102],[9,106],[28,110],[70,111],[127,113],[144,111]].map(([x,y])=>[x,y+35]));
+  drawAirframeOutline(ctx,views.plan,false);
+  drawAirframeOutline(ctx,views.profile,false);
   ctx.beginPath();
   ctx.moveTo(106,135); ctx.quadraticCurveTo(113,120,120,131);
   ctx.moveTo(76,147); ctx.bezierCurveTo(76,160,88,160,88,147);
   ctx.strokeStyle='#71967d';
   ctx.stroke();
-  ctx.fillStyle='#526d59';
-  ctx.fillRect(76,138,34,3);
   for (const marker of STATION_DIAGRAM) {
     const current=marker.side===active;
     ctx.fillStyle=current?'#ffca78':'#9fc6aa';
@@ -75,6 +193,12 @@ function drawStationDiagram(ctx,active,width,y,height,labels,
       const [px,sy]=marker.profile;
       ctx.fillText(label,px+7,sy+3);
     }
+  }
+  drawImpactMarks(ctx,impacts,time,views.plan);
+  drawImpactMarks(ctx,impacts,time,views.profile);
+  if (impacts.length) {
+    ctx.fillStyle='#fa6a5b';
+    ctx.fillText(labels.impacts,7,164);
   }
   ctx.restore();
 }
@@ -249,9 +373,9 @@ function instrumentFace(ctx,x,y,radius,paint) {
   ctx.restore();
 }
 
-function drawFlightInstruments(ctx,mission,width,labels,top=60,columns=4) {
+function drawFlightInstruments(ctx,mission,x,top,width,labels,columns=4) {
   const {indicatedMph,verticalFpm,pitch,roll}=mission.flightInstruments;
-  const pack=Math.min(width-24,386), gap=4, diameter=(pack-(columns-1)*gap)/columns, x=12;
+  const pack=width, gap=4, diameter=(pack-(columns-1)*gap)/columns;
   const radius=diameter/2, rows=4/columns, height=rows*diameter+(rows-1)*gap+6;
   const y=top+3+radius;
   ctx.save();

@@ -117,19 +117,46 @@ class V7Renderer {
     this.program = this.compile(vertex, fragment);
     this.skyProgram = this.compile(
       'attribute vec2 p; varying vec2 screen; void main(){screen=p;gl_Position=vec4(p,0.,1.);}',
-      `precision mediump float;
+      `precision highp float;
        varying vec2 screen;
-       uniform vec3 forward, right, up;
+       uniform vec3 forward, right, up, cloudEye;
        uniform float aspect, time, halfView;
        uniform bool crt, hangar;
+       uniform sampler2D cloudField;
+
+       vec4 cloudLayer(vec3 ray,float altitude,vec2 phase,float coverage) {
+         float distance=(altitude-cloudEye.y)/ray.y;
+         if (distance<=0. || distance>=58000.) return vec4(0.);
+         vec2 flow=time*vec2(12.,-5.);
+         vec2 uv=(cloudEye.xz+ray.xz*distance-flow)/18400.+phase;
+         float density=texture2D(cloudField,uv).r;
+         float depth=smoothstep(coverage-.04,coverage+.13,density);
+         // Dense cloud tops sit above the base plane and carry the finer relief.
+         uv-=ray.xz*depth*(240./(18400.*max(.16,abs(ray.y))));
+         density=mix(density,texture2D(cloudField,uv).r,.70);
+         float swell=smoothstep(coverage-.035,coverage+.105,density);
+         float towardSun=texture2D(cloudField,uv+vec2(-.008,.009)).r;
+         float light=clamp(.70+(density-towardSun)*4.9,0.,1.);
+         vec3 color=mix(vec3(.53,.64,.73),vec3(1.,.985,.94),light);
+         float haze=smoothstep(5000.,42000.,distance);
+         color=mix(color,vec3(.76,.82,.85),haze*.80);
+         return vec4(color,swell*(1.-smoothstep(15000.,58000.,distance)));
+       }
+
        void main(){
          vec3 d=normalize(forward+halfView*(screen.x*aspect*right+screen.y*up));
-         vec3 c=mix(vec3(.73,.78,.75),vec3(.23,.43,.61),smoothstep(-.18,.7,d.y));
-         if(d.y<-.08){
-           vec2 p=d.xz/max(.08,-d.y)*1.9+vec2(0.,time*.08);
-           float blanket = sin(p.x+sin(p.y*.8))*sin(p.y+cos(p.x*.42));
-           float detail = sin(p.x*4.1+p.y*3.7)*sin(p.y*5.5-p.x*2.8);
-           c=mix(c,vec3(.86,.88,.82),smoothstep(-.2,.65,blanket+detail*.18)*.8);
+         vec3 c=mix(vec3(.54,.64,.69),vec3(.76,.82,.86),smoothstep(-.86,-.045,d.y));
+         c=mix(c,vec3(.20,.41,.65),smoothstep(-.02,.73,d.y));
+         if(!hangar && abs(d.y)>.002){
+           vec4 lower=cloudLayer(d,1900.,vec2(.26,.53),.41);
+           vec4 upper=cloudLayer(d,3400.,vec2(.71,.12),.50);
+           if (d.y<0.) {
+             c=mix(c,lower.rgb,lower.a);
+             c=mix(c,upper.rgb,upper.a);
+           } else {
+             c=mix(c,upper.rgb,upper.a);
+             c=mix(c,lower.rgb,lower.a);
+           }
          }
          if(hangar)c=mix(vec3(.035,.066,.062),vec3(.23,.36,.32),max(0.,1.-length(screen*vec2(.63,.72))));
          if(crt)c=vec3(.13,.79,.34)*dot(c,vec3(.22,.70,.08));
@@ -138,8 +165,9 @@ class V7Renderer {
     this.a = Object.fromEntries(['position','normal','uv'].map(k => [k,gl.getAttribLocation(this.program,k)]));
     this.u = Object.fromEntries(['vp','world','eye','color','emissive','tex','textured','crt','paint','glass','contactMark'].map(k => [k,gl.getUniformLocation(this.program,k)]));
     this.skyA = gl.getAttribLocation(this.skyProgram, 'p');
-    this.skyU = Object.fromEntries(['forward','right','up','aspect','time','halfView','crt','hangar'].map(k => [k,gl.getUniformLocation(this.skyProgram,k)]));
+    this.skyU = Object.fromEntries(['forward','right','up','cloudEye','cloudField','aspect','time','halfView','crt','hangar'].map(k => [k,gl.getUniformLocation(this.skyProgram,k)]));
     this.skyTriangle = this.buffer(new Float32Array([-1,-1,3,-1,-1,3]));
+    this.cloudField = this.cloudTexture();
     this.assets = {};
     this.decal = this.labelTexture();
   }
@@ -178,6 +206,39 @@ class V7Renderer {
     const gl = this.gl;
     gl.bindTexture(gl.TEXTURE_2D,texture);
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);
+  }
+
+  cloudTexture() {
+    const gl=this.gl, size=256;
+    const pixels=new Uint8Array(size*size);
+    const cell=(x,y,period)=>{
+      const col=(x%period+period)%period, row=(y%period+period)%period;
+      let hash=Math.imul(col+913,374761393)+Math.imul(row+period*41,668265263);
+      hash=Math.imul(hash^(hash>>>13),1274126177);
+      return ((hash^(hash>>>16))>>>0)/4294967295;
+    };
+    const noise=(u,v,period)=>{
+      const x=Math.floor(u*period), y=Math.floor(v*period);
+      const a=u*period-x, b=v*period-y;
+      const sx=a*a*(3-2*a), sy=b*b*(3-2*b);
+      return lerp(lerp(cell(x,y,period),cell(x+1,y,period),sx),
+        lerp(cell(x,y+1,period),cell(x+1,y+1,period),sx),sy);
+    };
+    for (let j=0;j<size;j++) {
+      for (let i=0;i<size;i++) {
+        const u=(i+.5)/size, v=(j+.5)/size;
+        const x=u+(noise(u,v,5)-.5)*.12, y=v+(noise(u+.43,v+.31,5)-.5)*.12;
+        const density=.53*noise(x,y,7)+.26*noise(x,y,15)+.14*noise(x,y,34)+.07*noise(x,y,71);
+        pixels[j*size+i]=Math.round(density*255);
+      }
+    }
+    const texture=gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D,texture);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.LUMINANCE,size,size,0,gl.LUMINANCE,gl.UNSIGNED_BYTE,pixels);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    return texture;
   }
 
   labelTexture() {
@@ -327,7 +388,7 @@ class V7Renderer {
     gl.enableVertexAttribArray(index);
   }
 
-  begin(eye, forward, up, crt, time, hangar, panel=null, reuseScene=false) {
+  begin(eye, forward, up, crt, time, hangar, panel=null, reuseScene=false,cloudEye=eye) {
     const gl = this.gl, c = this.canvas;
     const dpr = Math.min(window.devicePixelRatio || 1,1.5);
     const w = Math.max(1,Math.round(c.clientWidth*dpr)), h = Math.max(1,Math.round(c.clientHeight*dpr));
@@ -347,6 +408,9 @@ class V7Renderer {
     const right = V.unit(V.cross(up,forward)), vertical = V.cross(forward,right);
     const u = this.skyU, fov=hangar?HANGAR_FOV:(panel?.fov??FOV);
     gl.uniform3fv(u.forward,forward); gl.uniform3fv(u.right,right); gl.uniform3fv(u.up,vertical);
+    gl.uniform3fv(u.cloudEye,cloudEye);
+    gl.bindTexture(gl.TEXTURE_2D,this.cloudField);
+    gl.uniform1i(u.cloudField,0);
     gl.uniform1f(u.aspect,viewWidth/viewHeight); gl.uniform1f(u.time,time); gl.uniform1i(u.crt,crt); gl.uniform1i(u.hangar,hangar);
     gl.uniform1f(u.halfView,Math.tan(fov/2));
     this.attribute(this.skyA,this.skyTriangle,2);

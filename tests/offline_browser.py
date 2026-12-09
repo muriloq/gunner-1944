@@ -53,7 +53,7 @@ CORE = r"""() => {
     [BALL_POST,[c.sperry.ball,c.sperry.ballGlass,c.sperry.ballBezel,c.sperry.ballWindow,c.sperry.ballBearing,
       c.sperry.ballHanger,c.sperry.ballAccess,c.ballCollar,c.shell,c.liner,...c.details]],
     [0,[c.cheyenneGlazing,c.tailFrame,c.tailFairing,c.tailBacking,c.tailShield,c.tailShieldRim,
-      c.tailTrays,c.tailFeeds,c.shell,c.liner]]
+      c.tailTrays,c.tailFeeds,c.tailFloor,c.shell,c.liner]]
   ]);
   const clearanceGunState=Object.fromEntries(GUN_POSTS.map(side=>[side,{
     yaw:0,pitch:POST_REST_PITCH[side]??0,recoil:0,cases:[]
@@ -77,6 +77,36 @@ CORE = r"""() => {
             check(!colliders.get(mesh).hit(inversePoint(matrix,start),inversePoint(matrix,end)),
               'barrel clearance '+[side,yaw,pitch]);
           }
+        }
+      }
+    }
+  }
+  const tailAirframe=[c.shell,c.liner,c.outerFuselage,c.tailFin,c.tailplanes]
+    .map((mesh,i)=>({name:'airframe '+i,positions:mesh.positions,matrix:B17_ROOT}));
+  const tailFixed=[c.cheyenneGlazing,c.tailFrame,c.tailFairing,c.tailBacking,c.tailTrays,c.tailFeeds,c.tailFloor];
+  const tailExterior=new TriangleCollider(tailAirframe);
+  const tailSurroundings=new TriangleCollider([...tailAirframe,...tailFixed.map((mesh,i)=>
+    ({name:'Cheyenne housing '+i,positions:mesh.positions}))]);
+  const clearTailMesh=(mesh,matrix,collider,label)=>{
+    for (let i=0;i<mesh.positions.length;i+=9) {
+      const triangle=[0,3,6].map(offset=>transform(matrix,mesh.positions.subarray(i+offset,i+offset+3)));
+      for (let edge=0;edge<3;edge++) {
+        const hit=collider.hit(triangle[edge],triangle[(edge+1)%3]);
+        if (hit) throw Error(label+' intersects '+hit.name);
+      }
+    }
+  };
+  for (const [i,mesh] of tailFixed.entries()) clearTailMesh(mesh,identity(),tailExterior,'stationary Cheyenne '+i);
+  const tailMoving=new Set([c.tailShield,c.tailShieldRim,c.tailSight,c.tailGlass,c.turretBarrel,
+    ...c.interior.items.filter(({name})=>/^Tail_(left|right)_(receiver|grips)$/.test(name)).map(({mesh})=>mesh)]);
+  for (const yaw of [-30,-20,-15,-10,0,10,15,20,30]) {
+    for (const pitch of [-25,0,20,25]) {
+      Object.assign(clearanceGunState[0],{yaw:radians(yaw),pitch:radians(pitch),recoil:.035});
+      r.begin([0,0,0],[0,0,1],UP,false,0,false);
+      c.draw(identity(),clearanceGunState,0);
+      for (const {mesh,matrix} of [...r.opaque,...r.alpha]) {
+        if (tailMoving.has(mesh) && matrix[14]<-6) {
+          clearTailMesh(mesh,matrix,tailSurroundings,'moving Cheyenne at '+yaw+'/'+pitch);
         }
       }
     }
@@ -245,6 +275,7 @@ CORE = r"""() => {
     check(!m.guns[-side].belt && m.bullets.length===1,'inactive Browning moved');
     for(let i=0;i<12 && m.bullets.length;i++) m.updateProjectiles(dt);
     check(!m.bullets.length && m.integrity===97 && m.shake>0 && m.lastImpact.name.includes('wing'),'continuous wing impact');
+    check(m.enemyImpacts.length===0,'friendly fire is excluded from enemy impact markers');
     const phase=running.belt;
     for(let i=0;i<Math.ceil(CASE_LIFETIME/STEP)+1;i++)m.advanceGun(STEP,false);
     check(running.belt===phase && !running.flash && !running.cases.length && !running.recoil,'idle Browning effects');
@@ -369,7 +400,79 @@ CORE = r"""() => {
   const pos=V.add(incoming.player.pos,[20,.12,4.1]);
   incoming.bullets=[{pos,previous:pos,vel:[-780,0,0],team:'enemy',life:1}];
   incoming.updateProjectiles(.125);
-  check(incoming.integrity===97 && incoming.shake>0 && incoming.lastImpact.source==='enemy','enemy structure impact');
+  check(incoming.integrity===96 && incoming.shake>0 && incoming.lastImpact.source==='enemy','enemy structure impact');
+  const [damageMark]=incoming.enemyImpacts;
+  check(incoming.enemyImpacts.length===1 && damageMark.time===incoming.time &&
+    V.length(V.sub(transform(modelMatrix(incoming.player),damageMark.point),incoming.effects.at(-1).pos))<1e-3,
+    'the displayed enemy impact uses the collision point in airframe coordinates');
+
+  const enemyStrike=(mission,from,to)=>{
+    const root=modelMatrix(mission.player);
+    const pos=transform(root,from);
+    const vel=transform(root,V.scale(V.unit(V.sub(to,from)),780),0);
+    mission.bullets.push({pos,previous:pos,vel,team:'enemy',life:1,owner:'test-fighter',fresh:true});
+    mission.updateProjectiles(.03);
+  };
+  const hitBudget=new Mission(c,sounds,777);
+  for (let i=0;i<24;i++) enemyStrike(hitBudget,[20,.12,4.1],[0,.12,4.1]);
+  check(hitBudget.integrity===4 && GUN_POSTS.every(side=>hitBudget.guns[side].directHits===0),
+    '24 hull hits leave 4 integrity and cause no direct turret damage');
+  enemyStrike(hitBudget,[20,.12,4.1],[0,.12,4.1]);
+  check(hitBudget.integrity===0 && hitBudget.telemetry.enemyHits===25,'the 25th enemy impact ends the mission');
+
+  for (const side of GUN_POSTS) {
+    const damaged=new Mission(c,sounds,777);
+    const gun=damaged.guns[side];
+    const barrel=c.gun(c.get(side),gun.yaw,gun.pitch).bore;
+    const from=transform(barrel,[1,.015,-.65]), to=transform(barrel,[-1,.015,-.65]);
+    if (side===-1) {
+      enemyStrike(damaged,transform(barrel,[0,1,-.65]),transform(barrel,[0,-1,-.65]));
+      check(gun.directHits===0 && damaged.integrity===96,'fuselage shields the port station from an overhead impact');
+    }
+    enemyStrike(damaged,from,to);
+    check(gun.directHits===1 && !turretDisabled(gun),'first direct hit leaves station operational '+side);
+    enemyStrike(damaged,from,to);
+    check(turretDisabled(gun) && GUN_POSTS.every(other=>other===side || damaged.guns[other].directHits===0),
+      'second direct hit disables only the struck station '+side);
+    const ammo=gun.ammo, yaw=gun.yaw, pitch=gun.pitch;
+    damaged.selectPost(side,false);
+    damaged.command=[yaw+.2,pitch+.1];
+    damaged.trigger(true);
+    damaged.trigger(true,side,damaged.command,false);
+    damaged.advanceGun(.1,true,true);
+    check(gun.ammo===ammo && gun.yaw===yaw && gun.pitch===pitch && !damaged.bullets.length,
+      'disabled station cannot turn or fire in manual or AI control '+side);
+    damaged.selectPost(side===1?-1:1,false);
+    damaged.selectPost(side,false);
+    check(turretDisabled(gun),'transferring away and back does not repair the station '+side);
+  }
+  const damageHud=document.createElement('canvas');
+  damageHud.width=160; damageHud.height=120;
+  const damageInk=damageHud.getContext('2d'), previousInk=g.ctx, previousMission=g.mission;
+  const damageLabels=[];
+  const drawDamageLabel=damageInk.fillText.bind(damageInk);
+  damageInk.fillText=(label,...args)=>{
+    damageLabels.push(label);
+    drawDamageLabel(label,...args);
+  };
+  g.ctx=damageInk;
+  g.mission=new Mission(c,sounds,777);
+  const paintPost=side=>{
+    damageInk.clearRect(0,0,160,120);
+    const camera=g.camera(modelMatrix(g.mission.player,[0,0,0]),side);
+    const matrix=multiply(projection(4/3),viewMatrix(camera.eye,camera.forward,camera.up));
+    g.drawPanel({side,x:0,y:0,w:160,h:120,camera},matrix,0,false);
+    return damageInk.getImageData(10,75,1,1).data[3];
+  };
+  const healthyAlpha=paintPost(1);
+  g.mission.guns[1].directHits=TURRET_HIT_LIMIT;
+  g.mission.time=900;
+  const disabledAlpha=paintPost(1), otherAlpha=paintPost(-1);
+  check(disabledAlpha>healthyAlpha && otherAlpha===healthyAlpha &&
+    damageLabels.filter(label=>label===g.labels.turretDisabled).length===1,
+    'the permanent damage effect and status are confined to the disabled panel');
+  g.ctx=previousInk;
+  g.mission=previousMission;
 
   const switching=new Mission(c,sounds,777);
   setAim(switching,58,0);
@@ -534,7 +637,7 @@ CORE = r"""() => {
     const start=V.add(wing.pos,[27,0,0]);
     incoming.bullets=[{pos:start,previous:start,vel:[-630,0,0],team:'enemy',life:1}];
     incoming.updateProjectiles(.13);
-    check(wing.hp===96 && incoming.integrity===97,'enemy round hits '+wing.id);
+    check(wing.hp===96 && incoming.integrity===96,'enemy round hits '+wing.id);
   }
 
   const points=new Mission(c,sounds,777);
@@ -575,9 +678,16 @@ CORE = r"""() => {
   const e=new Mission(c,sounds,777);
   const instruments=e.flightInstruments;
   const cruiseIndicated=instruments.indicatedMph;
+  const cruisePitch=instruments.pitch;
   check(close(pitotAirspeed(86,instrumentAir(0)),86/.44704) &&
     cruiseIndicated<86/.44704 && instruments.verticalFpm===0 &&
-    instruments.pitch===0 && instruments.roll===0,'instruments start at altitude-adjusted level cruise');
+    close(cruisePitch,radians(1.5)) && e.player.vel[1]===0 && instruments.roll===0,
+    'level cruise has a trimmed body attitude and a horizontal flight path');
+  check(close(altitudeValue(B17_FORMATION_CLIMB,4572),550*.3048/60) &&
+    close(altitudeValue(B17_FORMATION_CLIMB,7620),270*.3048/60) &&
+    b17PitchTrim(MISSION_ALTITUDE,83,0)>b17PitchTrim(MISSION_ALTITUDE,86,0) &&
+    b17PitchTrim(MISSION_ALTITUDE,86,radians(18))>cruisePitch,
+    'loaded climb follows the 1945 chart and trim increases at lower speed or in a bank');
   e.groups=[];
   for(let i=0;i<600;i++)e.flyBomberElement(STEP);
   check(e.evasion.count===0 && Math.abs(e.player.roll)<1e-7,'quiet formation holds course');
@@ -587,9 +697,11 @@ CORE = r"""() => {
   let peakBank=0, steepest=0, formationError=0, minSpacing=Infinity;
   let maxIndicated=cruiseIndicated, minIndicated=cruiseIndicated, lowestVsi=0, highestVsi=0, descentLag=false;
   let noseDown=false, noseUp=false, bankIndicated=false;
+  let fastestRoll=0, fastestPitch=0, recoveryClimb=0;
   const startAltitude=e.player.pos[1];
   for(let i=0;i<55/STEP;i++) {
     e.time+=STEP;
+    const priorRoll=e.player.roll, priorPitch=e.player.pitch;
     e.flyBomberElement(STEP);
     if(e.evasion.count) e.groups=[];
     peakBank=Math.max(peakBank,Math.abs(e.player.roll));
@@ -598,14 +710,18 @@ CORE = r"""() => {
     minIndicated=Math.min(minIndicated,instruments.indicatedMph);
     lowestVsi=Math.min(lowestVsi,instruments.verticalFpm);
     highestVsi=Math.max(highestVsi,instruments.verticalFpm);
-    noseDown ||= instruments.pitch<radians(-2);
-    noseUp ||= instruments.pitch>radians(1);
+    noseDown ||= instruments.pitch<radians(-.7);
+    noseUp ||= instruments.pitch>cruisePitch+radians(1);
+    fastestRoll=Math.max(fastestRoll,Math.abs(e.player.roll-priorRoll)/STEP);
+    fastestPitch=Math.max(fastestPitch,Math.abs(e.player.pitch-priorPitch)/STEP);
+    recoveryClimb=Math.max(recoveryClimb,e.player.climb);
     bankIndicated ||= Math.abs(instruments.roll)>radians(12);
     if (e.player.climb< -2 && e.time<1) {
       descentLag ||= instruments.verticalFpm<0 &&
         Math.abs(instruments.verticalFpm)<.5*Math.abs(e.player.climb*FEET_PER_MINUTE);
     }
     check(instruments.pitch===e.player.pitch && instruments.roll===e.player.roll,'horizon follows bomber attitude');
+    check(close(e.player.vel[1],e.player.climb),'body attitude does not change the vertical flight path');
     for (const wing of e.wingmen) {
       const p=V.add(e.player.pos,formationOffset(e.player.yaw,wing.slot));
       formationError=Math.max(formationError,V.length(V.sub(p,wing.pos)));
@@ -619,6 +735,9 @@ CORE = r"""() => {
     'bomber regains route and altitude');
   check(formationError<38 && minSpacing>63,'evasive formation spacing');
   check(noseDown && noseUp && bankIndicated,'horizon shows bank, dive and climb');
+  check(fastestRoll<=radians(12)+1e-8 && fastestPitch<=radians(4)+1e-8 &&
+    recoveryClimb<=altitudeValue(B17_FORMATION_CLIMB,startAltitude-27)+1e-6,
+    'roll, pitch and climb stay within the loaded formation model');
   check(maxIndicated>cruiseIndicated+9 && minIndicated<cruiseIndicated-3 &&
     Math.abs(instruments.indicatedMph-cruiseIndicated)<.1,
     'indicated airspeed increases in the dive, drops in the climb, and returns to cruise');
@@ -643,6 +762,7 @@ CORE = r"""() => {
 
   const sectors=new Mission(c,sounds,122);
   sectors.updateFlight=()=>{};
+  sectors.player.pitch=0;
   const sectorContact=(id,offset)=>{
     const contact=aircraft(id,'BF109',V.add(sectors.player.pos,offset),0,0);
     contact.hp=999; contact.spawnWave=1;
@@ -664,6 +784,22 @@ CORE = r"""() => {
   for (let i=0;i<240;i++) sectors.tick(STEP,false,true);
   check(sectors.guns[1].ai.target?.id===needsTraverse.id,
     'starboard picks another reachable target when its first target is gone');
+
+  const watch=new Mission(c,sounds,222);
+  watch.updateFlight=()=>{};
+  watch.player.pitch=0;
+  const distantContact=aircraft('distant','FW190',V.add(watch.player.pos,[35,0,-800]),0,0);
+  const reachable=aircraft('reachable','BF109',V.add(watch.player.pos,[-60,0,-420]),0,0);
+  distantContact.hp=reachable.hp=999; distantContact.spawnWave=reachable.spawnWave=1;
+  watch.groups=[{members:[distantContact]}];
+  for (let i=0;i<240;i++) watch.tick(STEP,false,true);
+  const watcher=watch.guns[0];
+  check(watcher.ai.target?.id===distantContact.id && watcher.belt===0,
+    'tail AI follows a visible contact outside firing range without using ammo');
+  watch.groups[0].members.push(reachable);
+  for (let i=0;i<240;i++) watch.tick(STEP,false,true);
+  check(watcher.ai.target?.id===reachable.id && watcher.belt>0,
+    'tail AI gives priority to the contact it can engage');
 
   const demo=new Mission(c,sounds,281), modes=new Set(), targets=new Set();
   let enemyTracers=0, escortTracers=0, concurrent=false;
@@ -712,19 +848,60 @@ CORE = r"""() => {
     const right=V.unit(V.cross(zoomCamera.up,aim));
     const ray=V.add(V.scale(aim,Math.cos(angle)),V.scale(right,Math.sin(angle)));
     const position=V.add(zoomCamera.eye,V.scale(ray,range));
-    return [{plane:{id:'zoom-test'},airframe:trs({translation:position})}];
+    return [{plane:{id:'zoom-test'},position}];
   };
-  const fov=(range,angle=0)=>g.activeFieldOfView(zoomRoot,zoomCamera,zoomContact(range,angle),.1);
+  const manualZoom=g.stationZoom[m.side];
+  const fov=(range,angle=0,dt=.1)=>g.stationFieldOfView(m.side,zoomRoot,zoomCamera,zoomContact(range,angle),dt);
   check(close(fov(551),FOV) && close(fov(549,radians(5)),FOV),'zoom waits for range and alignment');
   const firstZoom=fov(549);
-  check(firstZoom<FOV && g.zoom<AUTO_ZOOM && fov(430,radians(5))<firstZoom,
+  check(firstZoom<FOV && manualZoom.level<AUTO_ZOOM && fov(430,radians(5))<firstZoom,
     'zoom eases in and holds an aligned contact without flicker');
-  for (let i=0;i<12;i++) fov(549);
-  check(close(g.zoom,2.5,.001),'zoom reaches 2.5× just inside the firing range');
-  const zoomed=g.zoom;
+  fov(549);
+  check(close(manualZoom.level,3.5),'zoom reaches 3.5× after exactly 300 ms');
+  const zoomed=manualZoom.level;
   fov(430,radians(8));
-  check(g.zoom<zoomed && g.zoom>1,'zoom eases out after the target leaves the reticle');
-  g.zoom=1; g.zoomSide=null; g.zoomTarget=null;
+  check(manualZoom.level<zoomed && manualZoom.level>1,'zoom eases out after the target leaves the reticle');
+  fov(551);
+  check(manualZoom.level>1 && close(fov(551),FOV),'zoom out returns to the default in 300 ms');
+  fov(549,0,.15);
+  const halfway=manualZoom.level;
+  fov(551,0,0);
+  check(close(manualZoom.level,halfway) && fov(551,0,.15)<FOV && close(fov(551,0,.15),FOV),
+    'reversing the transition keeps the current magnification and eases out');
+  const groups=m.groups;
+  const onReticle=(side,id)=>{
+    const camera=g.camera(zoomRoot,side);
+    const direction=V.unit(V.sub(camera.reticle,camera.eye));
+    const position=V.add(base,V.add(camera.eye,V.scale(direction,430)));
+    return aircraft(id,'FW190',position,0,0);
+  };
+  const tailZoomContact=onReticle(0,'AI-tail-zoom'), playerZoomContact=onReticle(1,'starboard-zoom');
+  m.groups=[{members:[tailZoomContact,playerZoomContact]}];
+  const originalDrawHud=g.drawHud;
+  let views;
+  g.drawHud=function(panels,...args) {
+    views=panels;
+    originalDrawHud.call(this,panels,...args);
+  };
+  g.render(.3);
+  check(close(g.stationZoom[0].level,3.5) && g.stationZoom[0].target===tailZoomContact.id &&
+    close(manualZoom.level,3.5) && manualZoom.target===playerZoomContact.id,
+    'manual and AI panels zoom independently, including through the Cheyenne glass');
+  check([0,1].every(side=>{
+    const contact=views.find(panel=>panel.side===side).contact;
+    return contact?.hostile && contact.name==='Fw 190' && contact.range===450;
+  }), 'visual contact cue identifies the visible aircraft and estimates its range in each panel');
+  m.groups=[{members:[tailZoomContact]}];
+  g.state='demo';
+  g.render(.3);
+  check(close(g.stationZoom[0].level,3.5) && close(manualZoom.level,1),
+    'the demo also zooms the AI panels independently');
+  check(!views.find(panel=>panel.side===1).contact?.hostile,
+    'contact cue does not report an enemy outside that panel');
+  g.drawHud=originalDrawHud;
+  g.state='play';
+  m.groups=groups;
+  for (const zoom of Object.values(g.stationZoom)) Object.assign(zoom,{level:1,move:null,target:null});
   const fighterSounds=[];
   m.sound={...sounds,playFighterShot(distance,pan,doppler){fighterSounds.push({distance,pan,doppler});}};
   const dot=(x,y,z)=>V.add(base,[x,y,z]);
@@ -758,7 +935,7 @@ CORE = r"""() => {
   g.ctx.fillText=fill;
   check(hudText.some(label=>label.includes('PONTOS 0')),'live score on HUD');
   check(hudText.includes(String(Math.round(m.flightInstruments.indicatedMph))),'digital IAS is visible on the dial');
-  check(['VEL. IND.','MPH','339° T','1000 PÉS/MIN','RADS','VOCÊ','CALOR 0%','PLANTA','PERFIL','RADAR','1 km','INIMIGO','CAÇA AL.','BOMB. AL.']
+  check(['VEL. IND.','MPH','339° T','1000 PÉS/MIN','ATITUDE','RADS','VOCÊ','CALOR 0%','PLANTA','PERFIL','RADAR','1 km','INIMIGO','CAÇA AL.','BOMB. AL.']
     .every(label=>hudText.includes(label)), 'Portuguese HUD, radar legend, instruments and reticle');
   check(hudText.filter(label=>label==='IA').length===5 && hudText.filter(label=>label==='VOCÊ').length===1,
     'six player and AI panels');
@@ -770,6 +947,11 @@ CORE = r"""() => {
   check(close(above.x,0) && close(above.y,-19.5) && above.lift>0 &&
     close(below.x,54) && close(below.y,0) && below.lift<0 && close(edge.y,-39) && distant===null,
     'radar plots bearing and signed altitude within one kilometer horizontally');
+  const smallAbove=radarPlot(plane,{pos:[10,1050,20]},108,39);
+  const smallBelow=radarPlot(plane,{pos:[10,950,20]},108,39);
+  check(smallAbove.lift>7.8 && smallBelow.lift< -7.8 &&
+    above.y-above.lift>=-58 && below.y-below.lift<=54,
+    'radar emphasizes small altitude differences and compresses high contacts within the panel');
   $('language-control').click();
   check(document.title==='B-17 Gunner 1944' && document.documentElement.lang==='en' &&
     $('btn-demo').textContent==='AI DEMO [A]' && $('touch-switch').textContent.includes('SWITCH STATION'),
@@ -780,7 +962,7 @@ CORE = r"""() => {
   m.radioUntil=m.time+1;
   g.render();
   g.ctx.fillText=fill;
-  check(hudText.some(label=>label.includes('SCORE 0')) && ['AIR SPEED','HOSTILE','ALLY FTR','ALLY BMB','English sample']
+  check(hudText.some(label=>label.includes('SCORE 0')) && ['AIR SPEED','ATTITUDE','HOSTILE','ALLY FTR','ALLY BMB','English sample']
     .every(label=>hudText.includes(label)) && !hudText.includes(m.call.pt),'English HUD and radio captions');
   $('language-control').click();
   const diagram=document.createElement('canvas'); diagram.width=400; diagram.height=420;
@@ -788,12 +970,22 @@ CORE = r"""() => {
   const sample=([x,y])=>ink.getImageData(Math.round(diagramX+x*scale),Math.round(80+y*scale),1,1).data[0];
   for (const active of GUN_POSTS) {
     ink.clearRect(0,0,400,420);
-    drawStationDiagram(ink,active,400,80,420,UI['pt-BR']);
+    drawStationDiagram(ink,g.damageViews,active,400,80,420,UI['pt-BR']);
     for (const marker of STATION_DIAGRAM) {
       check((sample(marker.plan)>230)===(marker.side===active) &&
         (sample(marker.profile)>230)===(marker.side===active),'both diagrams highlight only the active post');
     }
   }
+  ink.clearRect(0,0,400,420);
+  drawStationDiagram(ink,g.damageViews,null,400,80,420,UI.en,scale,diagramX,[damageMark],damageMark.time+2);
+  const [hitX,hitY,hitZ]=damageMark.point;
+  const redMark=(ctx,x,y)=>{
+    const patch=ctx.getImageData(Math.floor(x)-1,Math.floor(y)-1,3,3).data;
+    return patch.some((red,i)=>i%4===0 && red>225 && patch[i+1]<135);
+  };
+  const diagramMark=(x,y)=>redMark(ink,diagramX+x*scale,80+y*scale);
+  check(diagramMark(80+hitX*3.86,55-(hitZ-4)*4.40) && diagramMark(80+(hitZ-4)*6.28,141-hitY*4.30),
+    'enemy damage remains visible after the flash in both orthographic views');
   const mounted=r.opaque.filter(i=>i.mesh===c.rearSight);
   const posts=r.opaque.filter(i=>i.mesh===c.frontSight);
   check(mounted.length===2 && posts.length===2 && mounted.every((item,j)=>item.matrix===posts[j].matrix),
@@ -882,6 +1074,52 @@ CORE = r"""() => {
   const ascent=color(31,8);
   horizonDial(face,-.20,0);
   check(ascent<color(31,8),'pitch moves horizon beneath the aircraft when climbing');
+  const model=document.createElement('canvas');
+  model.width=150; model.height=130;
+  const modelInk=model.getContext('2d');
+  const modelPixels=pose=>{
+    drawAttitudeModel(modelInk,g.damageViews,{yaw:0,pitch:0,roll:0,...pose},0,0,150,130,'ATITUDE');
+    return new Uint32Array(modelInk.getImageData(0,0,150,130).data.buffer);
+  };
+  const levelModel=modelPixels({});
+  for (const [axis,angle] of [['yaw',20],['roll',18],['pitch',8]]) {
+    const tilted=modelPixels({[axis]:radians(angle)});
+    check(tilted.filter((pixel,i)=>pixel!==levelModel[i]).length>100,'3D bomber responds to '+axis);
+  }
+  const finPart=c.structure.parts.find(part=>part.name==='Exterior_fin');
+  let finLeaf=finPart.tree;
+  while (!finLeaf.triangles) {
+    finLeaf=finLeaf.left.max[1]>finLeaf.right.max[1]?finLeaf.left:finLeaf.right;
+  }
+  const {a:finVertex,e:finEdgeA,f:finEdgeB}=finLeaf.triangles[0];
+  const finMark={point:V.add(finVertex,V.scale(V.add(finEdgeA,finEdgeB),1/3)),time:damageMark.time};
+  for (const roll of [0,radians(18)]) {
+    const pose={yaw:0,pitch:0,roll};
+    const baseline=modelPixels(pose);
+    drawAttitudeModel(modelInk,g.damageViews,pose,0,0,150,130,'ATITUDE',[damageMark,finMark],damageMark.time+2);
+    const view=multiply(SCHEMATIC_CAMERA,modelMatrix({...pose,pos:[0,0,0]}));
+    const modelScale=Math.min(142,116*1.2)/32;
+    for (const mark of [damageMark,finMark]) {
+      const [x,y]=transform(view,V.sub(mark.point,[0,0,4]));
+      check(redMark(modelInk,75+x*modelScale,72-y*modelScale),'wing and fin marks rotate with the attitude model');
+    }
+    const marked=new Uint32Array(modelInk.getImageData(0,0,150,130).data.buffer);
+    check(marked.every((pixel,i)=>baseline[i]!==0xff182010 || pixel===baseline[i]),
+      'impact dots stay inside the attitude model silhouette');
+  }
+  const skyAt=(world,hangar=false)=>{
+    r.begin([0,0,0],V.unit([.3,-.85,.2]),UP,false,0,hangar,null,false,world);
+    const patch=new Uint8Array(72*72*4);
+    gl.readPixels(Math.floor(g.canvas.width/2)-36,Math.floor(g.canvas.height/2)-36,72,72,gl.RGBA,gl.UNSIGNED_BYTE,patch);
+    return patch;
+  };
+  const clouds=skyAt([0,5150,0]), movedClouds=skyAt([1500,5150,1200]);
+  const shifted=clouds.filter((value,i)=>Math.abs(value-movedClouds[i])>8).length;
+  check(shifted>clouds.length*.08 && skyAt([0,5150,0]).every((value,i)=>value===clouds[i]),
+    'procedural clouds have detail, world parallax and a stable appearance across renders');
+  const hangarSky=skyAt([0,5150,0],true);
+  check(skyAt([1500,5150,1200],true).every((value,i)=>value===hangarSky[i]),
+    'hangar background is independent of the flight sky');
   g.mission=points;
   g.finish();
   const summary=$('go-stats').innerText;
@@ -901,7 +1139,8 @@ CORE = r"""() => {
     overheat:{seconds:heatAt,cooldown:cooledAfter,alarms:alarms.length},
     jams:{tested:jammed.telemetry.jams,cleared:!jamGun.jam},
     caseAnimation:{beltMidpoint:midway,bounced},
-    formation:{peakBank,steepest,formationError,minSpacing,cruiseIndicated,minIndicated,maxIndicated},
+    formation:{peakBank,steepest,formationError,minSpacing,cruiseIndicated,minIndicated,maxIndicated,
+      fastestRoll,fastestPitch,recoveryClimb},
     demo:{wave:demo.wave,kills:demo.kills,escortKills:demo.escortKills,score:demo.score,
       time:Math.round(demo.time),targets:[...targets],ballRounds,...demo.telemetry}};
 }"""

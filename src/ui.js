@@ -9,12 +9,13 @@ const UI = {
     wave:'ONDA',kills:'ABATES',gunnerKills:'ABATES DO ARTILHEIRO',escort:'ESCOLTA',escortShort:'ESC.',
     losses:'PERDAS',wing:'ALA',hits:'ACERTOS',penalties:'PENALIDADES',score:'PONTOS',hull:'FUSELAGEM',
     transfer:'INDO PARA',jam:'PANE',hot:'SUPERAQUECIDA',playerControl:'VOCÊ',aiControl:'IA',dive:'FORMAÇÃO · CURVA EM DESCIDA',turn:'FORMAÇÃO · GUINADA',
-    topView:'PLANTA',profile:'PERFIL',airspeed:'VEL. IND.',heading:'RUMO',west:'O',up:'SOBE',down:'DESCE',fpm:'1000 PÉS/MIN',
+    topView:'PLANTA',profile:'PERFIL',attitude:'ATITUDE',airspeed:'VEL. IND.',heading:'RUMO',west:'O',up:'SOBE',down:'DESCE',fpm:'1000 PÉS/MIN',
     stations:{1:'BORESTE 090°','-1':'BOMBORDO 270°',0:'CAUDA CHEYENNE 180°',
       [CHIN_POST]:'QUEIXO BENDIX 000°',[DORSAL_POST]:'SPERRY DORSAL',[BALL_POST]:'SPERRY VENTRAL'},
     postCodes:{1:'BOR','-1':'BOM',0:'CAU',[CHIN_POST]:'NAR',[DORSAL_POST]:'SUP',[BALL_POST]:'INF'},
     heat:'CALOR',radar:'RADAR',radarEnemy:'INIMIGO',radarEscort:'CAÇA AL.',radarBomber:'BOMB. AL.',
-    radarFront:'PROA',radarAltitude:'ALT. REL.'
+    radarFront:'PROA',radarAltitude:'ALT. REL. AMPLIADA',
+    visualScan:'BUSCA VISUAL',visualHostile:'INIMIGO',visualFriendly:'ALIADO',impacts:'IMPACTOS',turretDisabled:'INOPERANTE'
   },
   en: {
     subtitle:'B-17G FLYING FORTRESS · DEFENSIVE GUNNERY',
@@ -26,12 +27,13 @@ const UI = {
     wave:'WAVE',kills:'KILLS',gunnerKills:'GUNNER KILLS',escort:'ESCORT',escortShort:'ESC.',
     losses:'LOSSES',wing:'WING',hits:'HITS',penalties:'PENALTIES',score:'SCORE',hull:'AIRFRAME',
     transfer:'TRANSFERRING TO',jam:'JAM',hot:'OVERHEAT',playerControl:'YOU',aiControl:'AI',dive:'FORMATION · DESCENDING TURN',turn:'FORMATION · HEADING CHANGE',
-    topView:'PLAN',profile:'PROFILE',airspeed:'AIR SPEED',heading:'DIRECTION',west:'W',up:'UP',down:'DOWN',fpm:'1000 FT/MIN',
+    topView:'PLAN',profile:'PROFILE',attitude:'ATTITUDE',airspeed:'AIR SPEED',heading:'DIRECTION',west:'W',up:'UP',down:'DOWN',fpm:'1000 FT/MIN',
     stations:{1:'STARBOARD 090°','-1':'PORT 270°',0:'CHEYENNE TAIL 180°',
       [CHIN_POST]:'BENDIX CHIN 000°',[DORSAL_POST]:'UPPER SPERRY',[BALL_POST]:'SPERRY BALL TURRET'},
     postCodes:{1:'STB','-1':'PRT',0:'TAL',[CHIN_POST]:'CHN',[DORSAL_POST]:'UPR',[BALL_POST]:'BAL'},
     heat:'HEAT',radar:'RADAR',radarEnemy:'HOSTILE',radarEscort:'ALLY FTR',radarBomber:'ALLY BMB',
-    radarFront:'NOSE',radarAltitude:'REL. ALT.'
+    radarFront:'NOSE',radarAltitude:'REL. ALT. EXAGGERATED',
+    visualScan:'VISUAL SCAN',visualHostile:'HOSTILE',visualFriendly:'FRIENDLY',impacts:'IMPACTS',turretDisabled:'DISABLED'
   }
 };
 

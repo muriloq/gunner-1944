@@ -1,4 +1,5 @@
 const RADAR_RANGE = 1000;
+const RADAR_ALTITUDE_SCALE = .16;
 const RADAR_MARKS = {
   enemy: {color:'#ff9b77',edge:'#ff5679',label:'radarEnemy'},
   escort: {color:'#a0f5ff',edge:'#53b9dc',label:'radarEscort'},
@@ -10,8 +11,11 @@ function radarPlot(player, contact, rx, ry) {
   const cos=Math.cos(player.yaw), sin=Math.sin(player.yaw);
   const right=x*cos-z*sin, forward=x*sin+z*cos;
   if (Math.hypot(right,forward)>RADAR_RANGE) return null;
-  return {x:right*rx/RADAR_RANGE,y:-forward*ry/RADAR_RANGE,
-    lift:clamp(height/900,-1,1)*36};
+  const y=-forward*ry/RADAR_RANGE;
+  const available=height>=0?y+58:54-y;
+  // Amplify nearby differences and compress large ones within the display.
+  const lift=available*Math.tanh(height*RADAR_ALTITUDE_SCALE/available);
+  return {x:right*rx/RADAR_RANGE,y,lift};
 }
 
 function radarMark(ctx,kind,x,y) {
@@ -86,17 +90,18 @@ function drawRadar(ctx,mission,x,y,scale,labels) {
   })).sort((a,b)=>a.y-b.y);
   for (const {kind,x,y,lift} of contacts) {
     const {color,edge}=RADAR_MARKS[kind];
-    const top=clamp(y-lift,-58,54);
+    const top=y-lift;
     ctx.beginPath(); ctx.ellipse(x,y,4,2.1,0,0,Math.PI*2);
     ctx.strokeStyle=edge; ctx.stroke();
     if (Math.abs(lift)>1.4) {
       ctx.setLineDash(lift<0?[2.5,2]:[]);
       ctx.beginPath(); ctx.moveTo(x,y); ctx.lineTo(x,top);
-      ctx.strokeStyle=color; ctx.stroke(); ctx.setLineDash([]);
+      ctx.strokeStyle=color; ctx.lineWidth=1.35; ctx.stroke(); ctx.setLineDash([]);
       ctx.beginPath();
       const sign=Math.sign(lift);
       ctx.moveTo(x-2.5,top+sign*8); ctx.lineTo(x,top+sign*5); ctx.lineTo(x+2.5,top+sign*8);
       ctx.stroke();
+      ctx.lineWidth=1;
     }
     radarMark(ctx,kind,x,top);
   }
