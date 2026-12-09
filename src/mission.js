@@ -858,8 +858,7 @@ class Mission {
     if (!armed) ai.burst=0;
     ai.burst-=dt; ai.rest-=dt;
     const [yawLimit,pitchLimit]=POST_LIMITS[side];
-    const inSector=([yaw,pitch])=>yaw>=yawLimit[0] && yaw<=yawLimit[1] &&
-      pitch>=pitchLimit[0] && pitch<=pitchLimit[1];
+    const inSector=angles=>postCanTraverse(side,angles);
     const observed=target=>V.add(target.pos,V.scale(target.vel,(t-target.time)*.90));
     const lookAt=target=>inversePoint(root,observed(target));
     let muzzle, from, inherited, drag;

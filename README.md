@@ -6,10 +6,26 @@ Open [index.html](index.html) in your browser to play offline. It includes six e
 |---|---|
 | Aim | Mouse with or without Pointer Lock, WASD, arrow keys, touch drag, or left stick |
 | Fire | Click, Space, the on-screen fire button, RT, or LT |
-| Change stations | Click or tap a station panel, or press 1–6 to take over. Press Q, the on-screen switch button, or A/B/X/Y on a controller to cycle through stations |
+| Change stations | Click or tap a station panel, press 1–6, or use the gamepad shortcuts below. Press Q or the on-screen switch button to cycle |
+| Select by threat | Click the left stick (L3) for the closest enemy, or the right stick (R3) for the most enemies visible to a usable station |
 | Adjust the Sperry sight range | Mouse wheel or the `[` and `]` keys |
 | Run the AI demo | Press A in the hangar or on the mission-end screen, use the hangar button, or leave the hangar idle for 20 seconds |
 | Return to the hangar | Press H or use the button on the mission-end screen |
+
+### Gamepad station shortcuts
+
+Press any gamepad button to leave the demo and return to the hangar. Press any gamepad button again in the hangar to start a mission.
+
+| Gamepad | Keyboard | Station |
+|---|---|---|
+| A | 1 | Starboard waist |
+| B | 2 | Bendix chin |
+| X | 3 | Port waist |
+| Y | 4 | Upper Sperry |
+| RB | 5 | Cheyenne tail |
+| LB | 6 | Sperry ball |
+
+The panels show gamepad shortcuts when a controller is connected. L3 selects the station that can see the nearest enemy. R3 selects the station that can see the most enemies, with ties going to the station with the closest contact. Both consider visible enemies within 1 km and skip stations that are disabled or out of ammunition.
 
 At the waist stations, the gunner can look along the fuselage between the 20° traverse stop and the 58° transfer threshold. The lower stop limits depression to 13° to keep the barrel above the sill. The game checks barrel clearance before each shot. A round that clears the window can still hit the aircraft. The window cutouts run from **Z = +0.05 to +1.25 m on starboard** and **−1.15 to +0.05 m on port**. Both GLBs share the origin used by the asset pack. The cabin datum is **game Z = 3.80 m − GLB Z**, with +Z pointing toward the nose.
 
@@ -46,7 +62,7 @@ The Bendix chin turret is controlled remotely from the bombardier's position. Th
 
 The **Sperry A‑1A upper turret** has a glazed dome and a K‑3 sight. The **Sperry A‑2A ball turret** has a **44-inch (1.12 m)** sphere, a round viewport, a K‑4 sight, and footrests. Both traverse 360°. The upper turret elevates from the horizon to 85° above it, and the ball turret depresses from the horizon to 90° below it. The Sperry reticles use a horizontal line and two adjustable bars that frame the target. The range setting changes the space between the bars for a reference wingspan of 10 m. The player still aims manually. [Sperry A‑1A at the National Museum of the U.S. Air Force](https://www.nationalmuseum.af.mil/Visit/Museum-Exhibits/Fact-Sheets/Display/Article/196223/AFmuseum/b-17-upper-machine-gun-turret-type-a-1a/) · [Sperry ball turret handbook, fig. 36](https://hangarthirteen.org/wp-content/uploads/2020/08/11-45G-1-Handbook-for-Sperry-Lower-Ball-Turrets-A-2-A-2A-A-13.pdf#page=34) · [K‑3 and K‑4 sight handbook](https://hangarthirteen.org/wp-content/uploads/2020/08/11-35A-1-Operation-Service-Instructions-for-K-3-K-4.pdf#page=16)
 
-All six cameras are visible during a mission. Click or tap a panel or press **1–6** to take over that station immediately. The panel order is **1** starboard waist, **2** Bendix chin, **3** port waist, **4** upper Sperry, **5** Cheyenne tail, and **6** Sperry ball. The AI takes over the previous station and operates all stations in the demo. Each has 600 rounds and its own heat and jam state. Use **Q**, the on-screen switch button, or a controller's face buttons to transfer in sequence, with priority given to returning to a jammed station. Transfers take **2 seconds** between waist stations and **1 second** with a fade between other stations. The plan and profile views highlight the player's station.
+All six cameras are visible during a mission. Click or tap a panel or use a station shortcut to take over immediately. The AI takes over the previous station and operates all stations in the demo. Each has 600 rounds and its own heat and jam state. Use **Q** or the on-screen switch button to transfer in sequence, with priority given to returning to a jammed station. A sequential transfer takes **2 seconds** between waist stations and **1 second** with a fade between other stations. The plan and profile views highlight the player's station.
 
 Each AI station picks its own target based on range, traverse and elevation limits, line of fire, and how far the gun must turn. It can favor a clear shot at a farther aircraft over a closer one.
 
@@ -86,6 +102,14 @@ B‑17G 44‑83690 provides photo references for the A‑2A. Its restoration rec
 The model includes nose compartment bracing and mounts, radio-room wiring and panels, Bendix grips and linkages, a Cheyenne saddle seat and footrests, an upper Sperry platform and bins, and the ball turret's suspension, seat, and pedals. These details are sized to fit the v7 geometry.
 
 The upper dome has longitudinal framing around the barrel slots and a roof mounting ring. The Cheyenne has rear and side glazing above the rounded gun shield and two ammunition chutes. The Sperry ball has a riveted ring around the center viewport, and the Bendix has an access panel on its housing. [Surviving Sperry dome](https://www.twinbeech.com/sperryturretforsale.htm) · [Period Cheyenne installation photograph](https://warbirdsresourcegroup.org/pix_for_wix/cheyenne_mods/WRG-000056369.jpg)
+
+The Browning meshes include perforated barrel jackets, recessed muzzles, and receiver fittings such as cover hinges and fasteners. Smaller turret details include fasteners around the Sperry glazing and mounting ring, rivets on the Cheyenne ammunition trays, and hardware on the Bendix sight frame.
+
+### Interior finishes
+
+Bare aluminum on the shell and bulkheads, selective chromate on framing, and bronze-green cockpit fittings follow period photographs and surviving parts. The combination represents a period-appropriate interior with some Douglas-style primer use. Finishes varied by factory and production block. The plywood grain and pyramid-pattern rubber flooring draw on surviving B‑17 floor finishes. [Interior paint and period photographs](https://hangarthirteen.org/interior-paint-colors/) · [Douglas framing finishes](https://hangarthirteen.org/asheville-metal-finishing/) · [Surviving cockpit and floor material](https://hangarthirteen.org/karl-on-b-17-cockpit-colors/)
+
+The game generates repeating color, height-slope, and roughness maps on startup. It wraps seams and flush rivets around the fuselage with cylindrical UVs, projects textures along three axes on other parts, and retains the GLBs' existing UVs for markings and instrument artwork. Wear and panel spacing are approximations. The maps run offline without external downloads.
 
 ## Instruments, evasion, and combat
 

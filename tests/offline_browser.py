@@ -13,6 +13,11 @@ CORE = r"""() => {
   check(g.language==='en' && document.documentElement.lang==='en' &&
     $('language-control').textContent==='PT' && $('btn-start').textContent.includes('START COMBAT') &&
     $('spec-role').textContent==='LUFTWAFFE INTERCEPTOR','the game opens in English on a fresh profile');
+  check(c.shell.material.finish==='skin' && CABIN_FINISHES.skin.cylindrical &&
+    c.interior.items.some(i=>i.name==='Radio_floor' && i.finish==='rubber') &&
+    c.interior.items.some(i=>i.name==='Engineer_floor' && i.finish==='plywood') &&
+    Object.keys(r.finishTextures).every(name=>r.gl.isTexture(r.finishTextures[name])),
+    'generated cabin materials use the intended surfaces and uploaded maps');
   const close=(a,b,tol=1e-6)=>Math.abs(a-b)<tol;
   const sounds={alert:0,shot:0,impact:0,lines:[],fighterShots:[],playFrameBlock(){this.alert++},
     playFighterShot(distance,pan){this.fighterShots.push({distance,pan});},
@@ -1208,7 +1213,7 @@ CONTROLS = r"""() => {
   check(m.side===-1 && !g.mouseFire,'click another pane selects without firing');
 
   const buttons=Array.from({length:17},()=>({pressed:false,value:0}));
-  const device={buttons,axes:[.8,0],connected:true,index:0};
+  const device={buttons,axes:[.8,0],connected:true,index:0,mapping:'standard'};
   Object.defineProperty(navigator,'getGamepads',{configurable:true,value:()=>[device]});
   const before=m.command[0];
   tick(125);
@@ -1227,13 +1232,39 @@ CONTROLS = r"""() => {
   tick(125);
   check(!g.padFire && m.ammo===afterRight,'gamepad disconnect stopped fire');
   device.connected=true; buttons[7].pressed=false;
-  for(let button=0;button<4;button++) {
-    buttons[button].pressed=true; tick(125);
-    check(m.cross,'gamepad face button '+button);
-    for(let i=0;i<17;i++)tick(125);
-    check(!m.cross,'held gamepad face button repeated '+button);
-    buttons[button].pressed=false;tick(125);
+  for (const [button,side] of [[0,1],[1,CHIN_POST],[2,-1],[3,DORSAL_POST],[5,0],[4,BALL_POST]]) {
+    buttons[button].pressed=true;
+    g.pollGamepad(.05);
+    check(m.side===side && !m.cross,'gamepad selects the matching station '+button);
+    const other=side===1?-1:1;
+    g.jumpToPost(other);
+    g.pollGamepad(.05);
+    check(m.side===other,'holding a station button does not select again '+button);
+    buttons[button].pressed=false;
+    g.pollGamepad(.05);
   }
+  const originalGroups=m.groups, attitudeRoot=modelMatrix(m.player);
+  const targets=[[0,16,-245],[-82,-470,-100],[105,-510,75],[-80,-550,90]];
+  m.groups=[{members:targets.map((position,i)=>aircraft('pad-threat-'+i,'FW190',transform(attitudeRoot,position),0,0))}];
+  buttons[10].pressed=true;
+  g.pollGamepad(.05);
+  check(m.side===0,'left-stick click selects the tail station for the closest visible enemy');
+  buttons[10].pressed=false;
+  buttons[11].pressed=true;
+  g.pollGamepad(.05);
+  check(m.side===BALL_POST,'right-stick click selects the ball turret for the largest visible group');
+  buttons[11].pressed=false;
+  g.pollGamepad(.05);
+  m.guns[BALL_POST].directHits=TURRET_HIT_LIMIT;
+  g.jumpToPost(1);
+  buttons[11].pressed=true;
+  g.pollGamepad(.05);
+  check(m.side===0,'smart gamepad selection skips the disabled ball turret');
+  buttons[11].pressed=false;
+  g.pollGamepad(.05);
+  m.guns[BALL_POST].directHits=0;
+  m.groups=originalGroups;
+  g.jumpToPost(1);
 
   const affected=m.guns[m.side];
   affected.jam='release';
@@ -1252,6 +1283,32 @@ CONTROLS = r"""() => {
   check(g.state==='over' && $('gameover-screen').style.display==='flex','mission over');
   $('btn-go-retry').click();
   check(g.state==='play' && g.mission.integrity===100 && g.mission.ammo===600 && g.mission.score===0,'retry');
+
+  for (const [index,button] of buttons.entries()) {
+    g.start(true);
+    button.pressed=true;
+    tick(125);
+    check(g.state==='hangar','gamepad button exits demo '+index);
+    tick(125);
+    check(g.state==='hangar','holding the button does not start a mission '+index);
+    button.pressed=false;
+    tick(125);
+    button.pressed=true;
+    tick(125);
+    check(g.state==='play' && g.mission.side===1 && g.mission.ammo===600,
+      'fresh gamepad press starts without firing or switching post '+index);
+    tick(125);
+    check(g.mission.ammo===600,'holding a start trigger does not fire '+index);
+    button.pressed=false;
+    tick(125);
+    if (index===6 || index===7) {
+      button.pressed=true;
+      tick(125);
+      check(g.mission.ammo<600,'trigger fires after release and new press '+index);
+      button.pressed=false;
+      tick(125);
+    }
+  }
 
   Object.defineProperty(window,'speechSynthesis',{configurable:true,get(){
     throw Error('Browser speech should not be used for radio');
@@ -1399,10 +1456,16 @@ def main():
         assert alarm == [True,False]*10, 'All embedded radio types must work offline and follow VOZ'
         print('Enemy bearings, escorts, kills, losses and alarms rendered through the radio filter offline')
         assert not errors and not requests, (errors, requests)
-        mobile = browser.new_page(offline=True, has_touch=True, is_mobile=True, viewport={'width': 390, 'height': 844})
+        mobile = browser.new_page(offline=True, has_touch=True, is_mobile=True, device_scale_factor=2,
+                                  viewport={'width': 390, 'height': 844})
         mobile.add_init_script('window.requestAnimationFrame = () => 0')
         mobile.goto(GAME)
         mobile.tap('#btn-start')
+        assert mobile.evaluate("""() => {
+          const g=positionFiring;
+          g.render();
+          return [g.canvas,g.hud].every(canvas=>canvas.width===Math.round(canvas.clientWidth*devicePixelRatio));
+        }"""), 'WebGL and the HUD should render at the display pixel ratio'
         mobile.evaluate("positionFiring.render=()=>{}; positionFiring.frame(0)")
         mobile.tap('#touch-switch')
         assert mobile.evaluate('Boolean(positionFiring.mission.cross)')

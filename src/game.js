@@ -7,6 +7,8 @@ const ZOOM_ACQUIRE = Math.cos(radians(4));
 const ZOOM_RELEASE = Math.cos(radians(6));
 const CONTACT_NAMES = {BF109:'Bf 109',FW190:'Fw 190',P51D:'P-51D',SPITFIRE:'Spitfire',B17G:'B-17G',B24J:'B-24J'};
 const STATION_PANEL_ORDER = [1,CHIN_POST,-1,DORSAL_POST,0,BALL_POST];
+const CONTROLLER_STATION_BUTTONS = [0,1,2,3,5,4]; // A, B, X, Y, RB, LB
+const CONTROLLER_STATION_LABELS = ['A','B','X','Y','RB','LB'];
 
 function stationLayout(width,height,touch,active=null) {
   const columns=width>=700 || width>height ? 3 : 2;
@@ -352,23 +354,69 @@ class Game {
 
   pollGamepad(dt) {
     const pads=Array.from(navigator.getGamepads?.() || []);
-    const pad=pads[this.padIndex] || pads.find(p=>p?.connected);
+    const previous=pads[this.padIndex];
+    const pad=previous?.connected?previous:pads.find(p=>p?.connected && p.mapping==='standard') ||
+      pads.find(p=>p?.connected);
     if (!pad?.connected) {
       this.padIndex=null; this.padFire=false; this.padButtons=[];
       return;
     }
     const same=this.padIndex===pad.index;
     this.padIndex=pad.index;
-    const buttons=Array.from(pad.buttons,b=>b.pressed || b.value>.28);
+    const buttons=Array.from(pad.buttons,b=>Boolean(b?.pressed || b?.value>.28));
     const analog=value=>Math.sign(value)*Math.max(0,Math.abs(value)-.17)/.83;
     const x=analog(pad.axes[0]||0), y=analog(pad.axes[1]||0);
     const interacted=buttons.some(Boolean)||x||y;
     if (interacted) this.idle=0;
-    if (this.state==='play') this.bumpAim(x*dt*1.61,-y*dt*1.52);
-    const pressed=buttons.slice(0,4).some((on,i)=>on && (!same || !this.padButtons[i]));
+    const pressed=index=>buttons[index] && (!same || !this.padButtons[index]);
+    const anyPressed=buttons.some((_,index)=>pressed(index));
+    const station=CONTROLLER_STATION_BUTTONS.findIndex(pressed);
+    const closest=pressed(10), most=pressed(11);
     this.padButtons=buttons;
     this.padFire=Boolean(buttons[6]||buttons[7]);
-    if (pressed && this.state==='play') this.mission.beginCross(this.firingInput());
+    if (anyPressed && this.state==='demo') {
+      this.hangar();
+      return;
+    }
+    if (anyPressed && this.state==='hangar') {
+      const triggerHeld=this.padFire;
+      this.start(false,true);
+      // A trigger used to start the game must be released before firing.
+      this.padFire=triggerHeld;
+      this.releaseFireAfterJump=triggerHeld;
+      return;
+    }
+    if (this.state!=='play') return;
+    if (station>=0) this.jumpToPost(STATION_PANEL_ORDER[station]);
+    else if (closest || most) this.jumpToPost(this.threatStation(!closest));
+    this.bumpAim(x*dt*1.61,-y*dt*1.52);
+  }
+
+  threatStation(byCount) {
+    const m=this.mission, root=modelMatrix(m.player);
+    const enemies=m.enemies.map(enemy=>inversePoint(root,enemy.pos));
+    let station=m.side, bestCount=0, bestRange=Infinity;
+    for (const side of [m.side,...STATION_PANEL_ORDER.filter(side=>side!==m.side)]) {
+      const gun=m.guns[side];
+      if (turretDisabled(gun) || gun.ammo<=0) continue;
+      const {eye}=this.cabin.sightLine(side,gun.yaw,gun.pitch);
+      let count=0, closest=Infinity;
+      for (const enemy of enemies) {
+        const offset=V.sub(enemy,eye), range=V.length(offset);
+        const angles=postAngles(side,offset);
+        if (range>VISUAL_CONTACT_RANGE || !postCanTraverse(side,angles)) continue;
+        const aimedEye=this.cabin.sightLine(side,...angles).eye;
+        if (!this.cabin.visibleFrom(aimedEye,enemy)) continue;
+        count++;
+        closest=Math.min(closest,range);
+      }
+      const better=byCount && count!==bestCount?count>bestCount:closest<bestRange;
+      if (!better) continue;
+      station=side;
+      bestCount=count;
+      bestRange=closest;
+    }
+    return station;
   }
 
   panelAt(event) {
@@ -580,7 +628,7 @@ class Game {
   }
 
   drawHud(panels,matrices,touch) {
-    const c=this.hud, ctx=this.ctx, dpr=Math.min(devicePixelRatio||1,1.5);
+    const c=this.hud, ctx=this.ctx, dpr=devicePixelRatio||1;
     const w=c.clientWidth, h=c.clientHeight;
     if (c.width!==Math.round(w*dpr) || c.height!==Math.round(h*dpr)) { c.width=Math.round(w*dpr); c.height=Math.round(h*dpr); }
     ctx.setTransform(dpr,0,0,dpr,0,0);
@@ -713,7 +761,8 @@ class Game {
     const zoom=this.stationZoom[side].level, operator=selected?l.playerControl:l.aiControl;
     const status=disabled?l.turretDisabled:zoom>1.1?`${zoom.toFixed(1)}× · ${operator}`:operator;
     ctx.textAlign='left';
-    ctx.fillText(`${index+1} ${l.stations[side]}`,6,14,Math.max(8,w-18-ctx.measureText(status).width));
+    const shortcut=this.padIndex==null?index+1:CONTROLLER_STATION_LABELS[index];
+    ctx.fillText(`${shortcut} ${l.stations[side]}`,6,14,Math.max(8,w-18-ctx.measureText(status).width));
     ctx.textAlign='right';
     if (disabled) ctx.fillStyle='#ffc0aa';
     ctx.fillText(status,w-6,14,w-12);

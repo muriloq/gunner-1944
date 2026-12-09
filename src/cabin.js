@@ -48,6 +48,11 @@ function postAngles(side,d) {
   return [wrapAngle(Math.atan2(d[0],d[2])-POST_HEADING[side]),Math.atan2(d[1],Math.hypot(d[0],d[2]))];
 }
 
+function postCanTraverse(side,[yaw,pitch]) {
+  const [[minYaw,maxYaw],[minPitch,maxPitch]]=POST_LIMITS[side];
+  return yaw>=minYaw && yaw<=maxYaw && pitch>=minPitch && pitch<=maxPitch;
+}
+
 function postAimRatio(side,angles) {
   if (isSperryPost(side)) {
     const [low,high]=POST_LIMITS[side][1], pitch=angles[1];
@@ -200,6 +205,10 @@ function makeCheyenne(renderer) {
       const p=rear(i/18,0);
       g.cylinder(p,V.add(p,[0,0,-.010]),.004,10);
     }
+    for (const sign of [-1,1]) for (let i=1;i<9;i++) {
+      const p=side(sign,i/9,1);
+      g.cylinder(p,V.add(p,[sign*.009,.005,0]),.0036,10);
+    }
   });
   const fairing=shape(renderer,metal,g=>{
     for (const sign of [-1,1]) {
@@ -237,7 +246,14 @@ function makeCheyenne(renderer) {
     for (const hand of [-1,1]) {
       const x=hand*.129;
       g.beam([x,.322,-6.05],[x,.322,-6.59],.093,.032);
-      for (const side of [-1,1]) g.beam([x+side*.046,.344,-6.05],[x+side*.046,.344,-6.59],.013,.035);
+      for (const side of [-1,1]) {
+        const edge=x+side*.046;
+        g.beam([edge,.344,-6.05],[edge,.344,-6.59],.013,.035);
+        for (let i=0;i<10;i++) {
+          const z=-6.075-i*.052;
+          g.cylinder([edge,.358,z],[edge,.364,z],.0038,10);
+        }
+      }
     }
   });
   const feeds=shape(renderer,[.45,.36,.22,1],g=>{
@@ -266,6 +282,39 @@ function barrelJacket(g,radius,start,end) {
       [normal(i),normal(i+1),normal(i+1),normal(i)]);
   }
   g.cylinder([0,y,start],[0,y,end],radius*.51,32);
+}
+
+function barrelTip(g,radius,start,end) {
+  const y=BARREL_LINE[0][1], bore=radius*.51;
+  const lip=end+.012, recess=end+.023, sectors=48;
+  g.cylinder([0,y,start],[0,y,lip],radius*.81,sectors);
+  const point=(a,r,z)=>[Math.cos(a)*r,y+Math.sin(a)*r,z];
+  for (let i=0;i<sectors;i++) {
+    const a=i*2*Math.PI/sectors, b=(i+1)*2*Math.PI/sectors;
+    g.quad(point(a,radius,lip),point(b,radius,lip),point(b,radius,end),point(a,radius,end));
+    g.quad(point(a,radius,end),point(b,radius,end),point(b,bore,end),point(a,bore,end));
+    g.quad(point(a,bore,end),point(b,bore,end),point(b,bore,recess),point(a,bore,recess));
+  }
+}
+
+function receiverFittings(renderer,compact=false) {
+  const width=compact?.054:.0825, cover=compact?.065:.097, rear=compact?.212:.22;
+  const mesh=shape(renderer,[.33,.34,.32,1],g=>{
+    for (const side of [-1,1]) {
+      const x=side*width;
+      for (const z of [-.102,-.053,.132,.179]) {
+        g.cylinder([x,.012,z],[x+side*.004,.012,z],.006,12);
+      }
+      g.beam([x,.036,-.088],[x,.036,.206],.008,.006);
+      const hinge=x*.89;
+      g.cylinder([hinge,cover-.016,.151],[hinge,cover-.016,.197],.010,16);
+      g.beam([x,.029,rear-.021],[x,.029,rear+.007],.017,.018);
+    }
+    // Keep the top cover detail outside the sight axis.
+    g.beam([-.032,cover,.12],[-.032,cover,.189],.014,.008);
+    g.beam([.032,cover,.12],[.032,cover,.189],.014,.008);
+  });
+  return finishCabinMesh(mesh,'steel');
 }
 
 function makeSperryModels(renderer) {
@@ -328,6 +377,11 @@ function makeSperryModels(renderer) {
       const a=i*Math.PI/20, p=track(-.052,a);
       g.cylinder(p,V.add(p,[.006*Math.sin(a),0,.006*Math.cos(a)]),.006,10);
     }
+    for (const a of [-2.45,-1.62,-.75,.75,1.62,2.45]) {
+      const low=track(-.113,a), high=track(-.073,a);
+      g.beam(low,high,.027,.014);
+      g.cylinder(high,V.add(high,[.009*Math.sin(a),0,.009*Math.cos(a)]),.006,12);
+    }
   });
   const sphere=(c,phi,r=BALL_RADIUS)=>[r*Math.sin(c)*Math.cos(phi),r*Math.sin(c)*Math.sin(phi),r*Math.cos(c)];
   const ballPorts=twinGunPorts(SPERRY_GUN_SPACING[BALL_POST],.048,p=>p[1]+.034,p=>.064-p[1],p=>p[2]-.25);
@@ -353,6 +407,10 @@ function makeSperryModels(renderer) {
       const phi=col*Math.PI/40;
       roundedFrame(g,Array.from({length:19},(_,i)=>sphere(lerp(8,16,i/18)*Math.PI/44,phi,BALL_RADIUS+.003)),
         [0,0,1],.011,.010);
+      for (let i=0;i<6;i++) {
+        const p=sphere(lerp(8.2,15.8,i/5)*Math.PI/44,phi,BALL_RADIUS+.007);
+        g.cylinder(p,V.scale(p,1.008),.0035,10);
+      }
     }
   });
   const ballWindow=shape(renderer,dark,g=>{
@@ -438,7 +496,7 @@ function makeSperryModels(renderer) {
     g.beam([0,.015,.22],[0,.015,-.13],.108,.100);
     g.beam([0,.015,.10],[0,.075,.05],.058);
     barrelJacket(g,.027,-.08,-.66);
-    g.cylinder([0,.015,-.66],[0,.015,-.95],.015,36);
+    barrelTip(g,.017,-.66,-.95);
     g.beam([-.063,-.04,.13],[-.063,-.04,-.07],.021);
   });
   const optic=shape(renderer,dark,g=>{
@@ -567,8 +625,9 @@ function createCabinDetails(r) {
   const waistOpenings=V7_CABIN.stations.map(({side,opening:[z0,z1,y0,y1]})=>
     [p=>side*p[0]-.35,p=>p[2]-z0+.023,p=>z1+.023-p[2],p=>p[1]-y0+.023,p=>y1+.023-p[1]]);
   const bottleSupports=[[-.56,1.44],[-.56,1.75],[.41,-1.58],[.37,-1.91]];
+  const finish=(name,color,fill)=>finishCabinMesh(shape(r,color,fill),name);
   return [
-    shape(r,[.38,.42,.29,1],g => {
+    finish('primer',[.38,.42,.29,1],g => {
       for (const rib of ribs) {
         for (let i=0;i<rib.length;i++) g.beam(rib[i],rib[(i+1)%rib.length],.051,.045);
       }
@@ -577,7 +636,7 @@ function createCabinDetails(r) {
       }
       cutMeshOpenings(g,[...waistOpenings,lowerBallOpening]);
     }),
-    shape(r,[.22,.26,.17,1],g => {
+    finish('aluminum',[.22,.26,.17,1],g => {
       for (const bulkhead of bulkheads) {
         for (let i=0;i<bulkhead.length;i++) {
           const a=bulkhead[i], b=bulkhead[(i+1)%bulkhead.length];
@@ -593,7 +652,7 @@ function createCabinDetails(r) {
       }
       cutMeshOpenings(g,[lowerBallOpening]);
     }),
-    shape(r,[.32,.26,.16,1],g => {
+    finish('rubber',[.32,.26,.16,1],g => {
       for (let x=-.58;x<.58;x+=.115) {
         const faces=floor.map(([z,left,right])=>{
           const a=clamp(x-.056,left,right), b=clamp(x+.056,left,right);
@@ -612,7 +671,7 @@ function createCabinDetails(r) {
       g.beam([0,-.42,-2.44],[0,-.42,2.25],.38,.049);
       cutMeshOpenings(g,[ballOpening]);
     }),
-    shape(r,[.83,.64,.11,1],g => {
+    finish('enamel',[.83,.64,.11,1],g => {
       for (const [x,z] of bottleSupports) {
         const y=-.43;
         g.cylinder([x,y,z],[x,y+.07,z],.06,18,.106);
@@ -620,7 +679,7 @@ function createCabinDetails(r) {
         g.cylinder([x,y+.53,z],[x,y+.62,z],.106,18,.043);
       }
     }),
-    shape(r,[.22,.24,.18,1],g => {
+    finish('steel',[.22,.24,.18,1],g => {
       for (const [x,z] of bottleSupports) {
         for (const y of [-.29,-.06]) g.cylinder([x,y,z],[x,y+.034,z],.11);
         g.cylinder([x,.19,z],[x,.235,z],.031);
@@ -628,7 +687,7 @@ function createCabinDetails(r) {
         g.beam([x,.225,z],[x,.35,z+.11],.016);
       }
     }),
-    shape(r,[.31,.34,.27,1],g=>{
+    finish('primer',[.31,.34,.27,1],g=>{
       for (const side of [-1,1]) {
         for (const z of [12.54,13.02,13.49,13.95]) {
           g.beam([side*.54,-.42,z],[side*.65,-.26,z],.027);
@@ -647,11 +706,11 @@ function createCabinDetails(r) {
       g.beam([0,.25,-6.20],[0,.442,-6.26],.048);
       g.cylinder([0,.258,-6.20],[0,.291,-6.20],.077,20);
     }),
-    shape(r,[.24,.20,.14,1],g=>{
+    finish('fabric',[.24,.20,.14,1],g=>{
       ellipsoidSkin(g,[0,.469,-6.205],[.151,.041,.119],16,32);
       ellipsoidSkin(g,[0,.46,-6.308],[.061,.032,.122],14,28);
     }),
-    shape(r,[.13,.16,.13,1],g=>{
+    finish('enamel',[.13,.16,.13,1],g=>{
       // Keep the cable bundles against the sides, clear of the central passage.
       for (const side of [-1,1]) {
         for (const y of [.27,.297]) {
@@ -671,7 +730,7 @@ function createCabinDetails(r) {
         for (const y of [.067,.081,.095]) g.beam([.453,y,z-.095],[.453,y,z+.055],.006);
       }
     }),
-    shape(r,[.64,.65,.53,1],g=>{
+    finish('aluminum',[.64,.65,.53,1],g=>{
       for (const side of [-1,1]) {
         for (const z of [12.54,13.02,13.49,13.95]) {
           g.cylinder([side*.645,-.255,z],[side*.632,-.255,z],.007,12);
@@ -689,14 +748,15 @@ class WaistCabin {
     this.renderer = renderer;
     this.interior = renderer.model('CABIN');
     this.exterior = renderer.model('B17G');
-    this.shell = renderer.generated(V7_CABIN.shell,[.56,.60,.55]);
-    this.liner = renderer.generated(V7_CABIN.liner,[.33,.40,.28]);
-    this.frames = renderer.generated(V7_CABIN.frames,[.44,.49,.36]);
+    const surface=(data,color,finish)=>finishCabinMesh(renderer.generated(data,color),finish);
+    this.shell = surface(V7_CABIN.shell,[.56,.60,.55],'skin');
+    this.liner = surface(V7_CABIN.liner,[.33,.40,.28],'skin');
+    this.frames = surface(V7_CABIN.frames,[.44,.49,.36],'aluminum');
     this.tailFin = renderer.generated(V7_CABIN.tailFin,[.56,.60,.55]);
     this.tailplanes = renderer.generated(V7_CABIN.tailplanes,[.56,.60,.55]);
     this.outerFuselage = renderer.generated(V7_CABIN.outerFuselage,[.56,.60,.55]);
-    this.ballCollar = renderer.generated(V7_CABIN.ballCollar,[.35,.39,.35]);
-    this.dorsalCollar = renderer.generated(V7_CABIN.dorsalCollar,[.35,.39,.35]);
+    this.ballCollar = surface(V7_CABIN.ballCollar,[.35,.39,.35],'primer');
+    this.dorsalCollar = surface(V7_CABIN.dorsalCollar,[.35,.39,.35],'primer');
     this.details = createCabinDetails(renderer);
     this.emptyCase = emptyBrass(renderer);
     this.label = shape(renderer,[1,1,1,1],g => {
@@ -780,8 +840,16 @@ class WaistCabin {
       [side,[-1,1].map(hand=>({side,hand}))]));
     this.turretBarrel = shape(renderer,[.145,.15,.15,1],g=>{
       barrelJacket(g,.028,-.085,-.79);
-      g.cylinder([0,.015,-.79],[0,.015,-.95],.017,40);
+      g.cylinder([0,.015,-.081],[0,.015,-.103],.031,48);
+      barrelTip(g,.019,-.79,-.95);
     });
+    this.waistBarrel = finishCabinMesh(shape(renderer,[.16,.16,.15,1],g=>{
+      barrelJacket(g,.044,-.135,-.665);
+      for (const z of [-.136,-.653]) g.cylinder([0,.015,z+.011],[0,.015,z-.011],.045,48);
+      barrelTip(g,.024,-.665,-.95);
+    }),'steel');
+    this.receiverFittings=receiverFittings(renderer);
+    this.sperryReceiverFittings=receiverFittings(renderer,true);
     this.chinBarrel = shape(renderer,[.13,.14,.14,1],g=>{
       const [,y,muzzle]=BARREL_LINE[1];
       g.cylinder([0,y,-.085],[0,y,-.49],.023,40);
@@ -844,7 +912,11 @@ class WaistCabin {
       for (const x of [-.065,.065]) {
         g.beam([x,-.056,0],[x,.060,0],.010,.018);
         g.cylinder([x,.056,-.024],[x,.056,-.010],.009,12);
+        g.cylinder([x,-.047,-.015],[x,-.047,-.009],.006,12);
+        g.cylinder([x,-.043,.016],[x,-.043,.022],.004,10);
       }
+      g.beam([-.073,-.060,.014],[.073,-.060,.014],.013,.019);
+      g.beam([-.053,.069,.011],[.053,.069,.011],.009,.021);
     });
     this.chinGlass = shape(renderer,[.40,.62,.56,.23],g=>
       g.quad([-.059,-.048,0],[.059,-.048,0],[.059,.05,0],[-.059,.05,0]),null,null,.45);
@@ -912,6 +984,17 @@ class WaistCabin {
         }
       }
     }));
+    for (const mesh of [this.tailFrame,this.tailFairing,this.tailShield,this.chinHousing,this.chinPanel,
+      this.sperry.domeFrame,this.sperry.dorsalSkirt,this.sperry.ball,this.sperry.ballBezel]) finishCabinMesh(mesh,'aluminum');
+    for (const mesh of [this.tailBacking,this.tailShieldRim,this.tailTrays,this.chinCovers,this.chinFlange,
+      this.chinSight,this.chinSightSuspension,this.chinController,this.tailSight,this.frontSight,this.rearSight,
+      this.turretBarrel,this.chinBarrel,this.sperry.dorsalStand,this.sperry.dorsalControls,
+      this.sperry.ballBearing,this.sperry.ballHanger,this.sperry.ballInterior,this.sperry.gunBody,
+      this.sperry.optic,...this.supports]) finishCabinMesh(mesh,'steel');
+    finishCabinMesh(this.tailFloor,'rubber');
+    finishCabinMesh(this.tailFeeds,'brass');
+    finishCabinMesh(this.emptyCase,'brass');
+    finishCabinMesh(this.sperry.dorsalBins,'enamel');
   }
 
   showExterior(name) {
@@ -925,6 +1008,7 @@ class WaistCabin {
       name !== 'Interior_longitudinal_stringers' && name !== 'Waist_floor' && name !== 'Tail_gunner_seat' &&
       name !== 'BallTurret_access_ring' && name !== 'Tail_floor' &&
       !/^Tail_(left|right)_(barrel|yoke)$/.test(name) &&
+      !/^Waist_(starboard|port)_barrel$/.test(name) &&
       !/^Chin_(left|right)_(barrel|grips|yoke)$/.test(name) && !/^(Dorsal|Ball)_(left|right)(_|$)/.test(name) &&
       !name.startsWith('Interior_Waist_') && !name.startsWith('Bulkhead_doorframe_1.55') &&
       !name.startsWith('Bulkhead_doorframe_5.55');
@@ -1026,7 +1110,7 @@ class WaistCabin {
         [DORSAL_POST]:meshCollider('Sperry_dorsal',[s.dome,s.domeFrame,s.dorsalSkirt]),
         [BALL_POST]:meshCollider('Sperry_ventral',[s.ball,s.ballGlass,s.ballBezel,s.ballWindow]),
         ballMount:meshCollider('Sperry_ventral_mount',[s.ballBearing,s.ballHanger]),
-        waist:meshCollider('Waist_Browning',[this.turretBarrel,this.frontSight,this.rearSight]),
+        waist:meshCollider('Waist_Browning',[this.waistBarrel,this.frontSight,this.rearSight]),
         tail:meshCollider('Cheyenne_Browning',[this.turretBarrel]),
         tailShield:meshCollider('Cheyenne_shield',[this.tailShield,this.tailShieldRim]),
         chinBarrel:meshCollider('Bendix_Browning',[this.chinBarrel]),
@@ -1098,6 +1182,8 @@ class WaistCabin {
         r.queue(this.emptyCase,multiply(root,casePose));
       }
       const bore=multiply(root,gun.bore);
+      r.queue(this.waistBarrel,bore);
+      r.queue(this.receiverFittings,bore);
       r.queue(this.frontSight,bore);
       r.queue(this.rearSight,bore);
       r.queue(this.label,multiply(root,toGame));
@@ -1110,6 +1196,8 @@ class WaistCabin {
       pose[station.offset].translation=[0,0,g.recoil];
       pose[station.flash].scale=g.flash>0?[1,1,1]:[0,0,0];
       r.queue(station.side===CHIN_POST?this.chinBarrel:this.turretBarrel,multiply(root,gun.bore));
+      const receiver=multiply(gun.bore,trs(pose[station.receiver]));
+      r.queue(this.receiverFittings,multiply(root,receiver));
       return gun.mount;
     };
     const tailMounts=this.tail.map(station=>{
@@ -1163,6 +1251,7 @@ class WaistCabin {
     for (const station of this.gunsAt(side)) {
       const gun=this.gun(station,g.yaw,g.pitch,g.recoil);
       r.queue(parts.gunBody,multiply(root,gun.bore));
+      r.queue(this.sperryReceiverFittings,multiply(root,gun.bore));
       if (g.flash>0) {
         r.queue(parts.flash,multiply(root,multiply(gun.bore,trs({translation:BARREL_LINE[1]}))));
       }

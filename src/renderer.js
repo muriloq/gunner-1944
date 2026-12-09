@@ -49,30 +49,67 @@ class V7Renderer {
       attribute vec3 position, normal;
       attribute vec2 uv;
       uniform mat4 world, vp;
-      varying vec3 N, P, local;
+      varying vec3 N, P, local, localNormal;
       varying vec2 UV;
       void main() {
         vec4 p = world * vec4(position, 1.0);
         P = p.xyz;
-        N = mat3(world) * normal;
+        vec3 x=world[0].xyz, y=world[1].xyz, z=world[2].xyz;
+        vec3 first=cross(y,z);
+        mat3 cofactors=mat3(first,cross(z,x),cross(x,y));
+        N=cofactors*normal*sign(dot(x,first));
+        localNormal=normal;
         UV = uv;
         local = position;
         gl_Position = vp * p;
       }`;
     const fragment = `
       precision highp float;
-      varying vec3 N, P, local;
+      varying vec3 N, P, local, localNormal;
       varying vec2 UV;
       uniform vec4 color;
       uniform vec3 eye, emissive;
-      uniform sampler2D tex;
-      uniform bool textured, crt;
+      uniform sampler2D tex, finishMap;
+      uniform mat4 world;
+      uniform vec4 finish;
+      uniform bool textured, crt, cylindricalFinish;
       uniform float glass;
       uniform int paint, contactMark;
+
+      // Project the same tile along the three mesh axes. GB stores the two
+      // signed height slopes, R is tone, and A is roughness variation.
+      vec2 sampleFinish(inout vec3 n) {
+        if (cylindricalFinish) {
+          // Keep the angular wrap under the fuselage and tile ten times around it.
+          float angle=atan(-local.x,local.y);
+          vec2 uv=vec2(angle*1.59154943,local.z/finish.x);
+          vec4 grain=texture2D(finishMap,uv);
+          vec2 slope=grain.gb*2.0-1.0;
+          vec2 tangent=vec2(-local.y,local.x)/max(length(local.xy),.001);
+          vec3 gradient=mat3(world)*vec3(tangent*slope.x,slope.y);
+          n=normalize(n-finish.y*(gradient-n*dot(gradient,n)));
+          return grain.ra;
+        }
+        vec3 weight=pow(abs(normalize(localNormal)),vec3(6.0));
+        weight/=max(dot(weight,vec3(1.0)),.0001);
+        vec3 uv=local/finish.x;
+        vec4 x=texture2D(finishMap,uv.yz);
+        vec4 y=texture2D(finishMap,uv.zx);
+        vec4 z=texture2D(finishMap,uv.xy);
+        vec2 dx=x.gb*2.0-1.0, dy=y.gb*2.0-1.0, dz=z.gb*2.0-1.0;
+        vec3 slope=vec3(0.0,dx)*weight.x+vec3(dy.y,0.0,dy.x)*weight.y+vec3(dz,0.0)*weight.z;
+        slope=mat3(world)*slope;
+        n=normalize(n-finish.y*(slope-n*dot(slope,n)));
+        return x.ra*weight.x+y.ra*weight.y+z.ra*weight.z;
+      }
+
       void main() {
         vec3 n = normalize(N), v = normalize(eye-P);
         if (dot(n,v)<0.0) n = -n;
         vec3 sun = normalize(vec3(-.4,.82,.45));
+        bool surfaced=finish.x>0.0;
+        vec2 grain=vec2(.5);
+        if (surfaced) grain=sampleFinish(n);
         float lit = .48+.53*max(0.0,dot(n,sun))+.13*max(0.0,dot(n,normalize(vec3(.8,-.4,-.4))));
         float sheen = pow(max(0.0,dot(n,normalize(sun+v))),26.0)*.15;
         vec3 c = color.rgb;
@@ -84,9 +121,23 @@ class V7Renderer {
           c = local.z < -3.2 ? vec3(.65,.15,.12) : vec3(.61,.65,.67);
         } else if (paint==4) {
           c = mix(vec3(.26,.34,.42),vec3(.22,.32,.22),pattern);
-        } else if (paint==5) c = vec3(.56,.60,.55);
+        } else if (paint==5 && !surfaced) c = vec3(.56,.60,.55);
         vec4 sampleColor = textured ? texture2D(tex,UV) : vec4(1.0);
-        c = c * sampleColor.rgb * lit + vec3(sheen) + emissive;
+        c *= sampleColor.rgb;
+        if (surfaced) {
+          float roughness=clamp(finish.z+(grain.y-.5)*.52,.12,.96);
+          float metal=finish.w;
+          float halfAngle=max(0.0,dot(n,normalize(sun+v)));
+          float sparkle=pow(halfAngle,mix(104.0,6.0,roughness));
+          float reflection=smoothstep(-.32,.85,reflect(-v,n).y);
+          c*=mix(.71,1.27,grain.x);
+          vec3 specular=mix(vec3(.06),c,metal*.83);
+          c=c*lit*(1.0-metal*.51)
+            +specular*(sparkle*(1.14-.61*roughness)+metal*(.18+.46*reflection));
+        } else {
+          c=c*lit+vec3(sheen);
+        }
+        c+=emissive;
         float alpha = color.a * sampleColor.a;
         if (glass>0.0) {
           vec3 reflected = reflect(-v,n);
@@ -163,11 +214,14 @@ class V7Renderer {
          gl_FragColor=vec4(c,1.);
        }`);
     this.a = Object.fromEntries(['position','normal','uv'].map(k => [k,gl.getAttribLocation(this.program,k)]));
-    this.u = Object.fromEntries(['vp','world','eye','color','emissive','tex','textured','crt','paint','glass','contactMark'].map(k => [k,gl.getUniformLocation(this.program,k)]));
+    this.u = Object.fromEntries(['vp','world','eye','color','emissive','tex','textured','crt','paint','glass',
+      'contactMark','finish','finishMap','cylindricalFinish'].map(k => [k,gl.getUniformLocation(this.program,k)]));
     this.skyA = gl.getAttribLocation(this.skyProgram, 'p');
     this.skyU = Object.fromEntries(['forward','right','up','cloudEye','cloudField','aspect','time','halfView','crt','hangar'].map(k => [k,gl.getUniformLocation(this.skyProgram,k)]));
     this.skyTriangle = this.buffer(new Float32Array([-1,-1,3,-1,-1,3]));
     this.cloudField = this.cloudTexture();
+    this.finishTextures = Object.fromEntries(Array.from(new Set(Object.values(CABIN_FINISHES).map(f=>f.map)),
+      name=>[name,this.finishTexture(name)]));
     this.assets = {};
     this.decal = this.labelTexture();
   }
@@ -206,6 +260,16 @@ class V7Renderer {
     const gl = this.gl;
     gl.bindTexture(gl.TEXTURE_2D,texture);
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);
+  }
+
+  finishTexture(name) {
+    const gl=this.gl, texture=gl.createTexture(), size=256;
+    gl.bindTexture(gl.TEXTURE_2D,texture);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,size,size,0,gl.RGBA,gl.UNSIGNED_BYTE,cabinSurfacePixels(name,size));
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    return texture;
   }
 
   cloudTexture() {
@@ -295,7 +359,7 @@ class V7Renderer {
       const a = primitive.attributes, m = doc.materials[primitive.material], pbr = m.pbrMetallicRoughness;
       const texture = pbr.baseColorTexture ? textures[doc.textures[pbr.baseColorTexture.index].source] : null;
       return this.primitive(access(a.POSITION),access(a.NORMAL),access(a.TEXCOORD_0),
-        {color:pbr.baseColorFactor,emissive:m.emissiveFactor,blend:m.alphaMode==='BLEND',
+        {name:m.name,color:pbr.baseColorFactor,emissive:m.emissiveFactor,blend:m.alphaMode==='BLEND',
           airframe:m.name==='airframe',glass:m.alphaMode==='BLEND' && /glass|glazing/i.test(m.name)?1:0},texture);
     }));
     const props = (doc.animations || []).find(a => a.name === 'Propellers');
@@ -304,7 +368,8 @@ class V7Renderer {
       return {node: channel.target.node, path: channel.target.path, times: access(s.input), values: access(s.output)};
     }) : [];
     const items = doc.nodes.flatMap((n,i) => n.mesh === undefined ? [] :
-      meshes[n.mesh].map(mesh => ({i, name:n.name, mesh})));
+      meshes[n.mesh].map(mesh => ({i, name:n.name, mesh,
+        finish:key==='CABIN'?cabinFinish(n.name,mesh.material.name):undefined})));
     const rest = nodeMatrices(doc,doc.nodes);
     const fallbackRotors = new Map();
     if (!channels.length) {
@@ -354,11 +419,11 @@ class V7Renderer {
         rotors.set(rotor,{disc:rotation, blades:multiply(rotation,trs({translation:V.scale(rotor.center,-1)}))});
       }
     }
-    for (const {i,name,mesh} of asset.items) {
+    for (const {i,name,mesh,finish} of asset.items) {
       if (cached.visible[i] && filter(name)) {
         const rotor=rotors.get(asset.fallbackRotors.get(i));
         const matrix=rotor ? multiply(rotor.blades,cached.world[i]) : cached.world[i];
-        this.queue(mesh,multiply(root,matrix),mesh.material.airframe ? paint : 0);
+        this.queue(mesh,multiply(root,matrix),mesh.material.airframe ? paint : 0,finish);
       }
     }
     if (blur && rotors.size) {
@@ -370,8 +435,8 @@ class V7Renderer {
     }
   }
 
-  queue(mesh, matrix, paint = 0) {
-    const item = {mesh, matrix, paint, contactMark:this.contactMark};
+  queue(mesh, matrix, paint = 0, finish=mesh.material.finish) {
+    const item = {mesh, matrix, paint, finish, contactMark:this.contactMark};
     if (this.frustum) {
       const {center,half}=mesh.bounds ??= meshBounds(mesh);
       item.center=transform(matrix,center);
@@ -390,7 +455,7 @@ class V7Renderer {
 
   begin(eye, forward, up, crt, time, hangar, panel=null, reuseScene=false,cloudEye=eye) {
     const gl = this.gl, c = this.canvas;
-    const dpr = Math.min(window.devicePixelRatio || 1,1.5);
+    const dpr = window.devicePixelRatio || 1;
     const w = Math.max(1,Math.round(c.clientWidth*dpr)), h = Math.max(1,Math.round(c.clientHeight*dpr));
     if (c.width !== w || c.height !== h) { c.width=w; c.height=h; }
     if (!reuseScene) { this.opaque = []; this.alpha = []; this.contactMark = 0; }
@@ -425,6 +490,7 @@ class V7Renderer {
     gl.uniform3fv(this.u.eye,eye);
     gl.uniform1i(this.u.crt,crt);
     gl.uniform1i(this.u.tex,0);
+    gl.uniform1i(this.u.finishMap,1);
     return vp;
   }
 
@@ -433,10 +499,25 @@ class V7Renderer {
     const visible = ({center,half})=>!this.frustum || this.frustum.every(([x,y,z,d])=>
       x*center[0]+y*center[1]+z*center[2]+d+
         Math.abs(x)*half[0]+Math.abs(y)*half[1]+Math.abs(z)*half[2]>=0);
-    const draw = ({mesh,matrix,paint,contactMark}) => {
+    let boundFinish=null, boundMap=null;
+    const draw = ({mesh,matrix,paint,finish,contactMark}) => {
       const m = mesh.material;
+      const surface=CABIN_FINISHES[finish];
       gl.uniformMatrix4fv(u.world,false,matrix);
-      gl.uniform4fv(u.color,m.color);
+      if (surface?.tint) gl.uniform4f(u.color,...surface.tint,m.color[3]);
+      else gl.uniform4fv(u.color,m.color);
+      if (surface!==boundFinish) {
+        boundFinish=surface;
+        gl.uniform1i(u.cylindricalFinish,Boolean(surface?.cylindrical));
+        if (surface) gl.uniform4fv(u.finish,surface.values);
+        else gl.uniform4f(u.finish,0,0,0,0);
+      }
+      if (surface && surface.map!==boundMap) {
+        boundMap=surface.map;
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D,this.finishTextures[boundMap]);
+        gl.activeTexture(gl.TEXTURE0);
+      }
       gl.uniform3fv(u.emissive,m.emissive || [0,0,0]);
       gl.uniform1i(u.paint,paint);
       gl.uniform1i(u.contactMark,contactMark);

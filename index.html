@@ -212,7 +212,7 @@
 
     <div class="bottom-controls">
       <div data-ui="controls" style="font-size:0.75rem; color:#9be8b5;">
-        CLICK OR TAP A PANEL OR PRESS 1–6 TO TAKE OVER · MOUSE / WASD / TOUCH TO AIM · CLICK / SPACE / RT / LT TO FIRE · Q / A B X Y TO TRANSFER · ESC RELEASES MOUSE · H FOR HANGAR · A FOR DEMO IN HANGAR
+        CLICK OR TAP A PANEL OR PRESS 1–6 TO TAKE OVER · MOUSE / WASD / TOUCH / LEFT STICK TO AIM · CLICK / SPACE / LT / RT TO FIRE · Q TO TRANSFER · A/B/X/Y/RB/LB SELECT STATIONS · L3 CLOSEST ENEMY · R3 MOST ENEMIES · ESC RELEASES MOUSE · H FOR HANGAR · A FOR DEMO IN HANGAR
       </div>
       <div class="cta-group">
         <button class="btn-secondary" id="btn-demo" data-ui="demoButton">AI DEMO [A]</button>
@@ -907,6 +907,129 @@ class SoundEngine {
 }
 
 
+// Tile size (m), bump strength, roughness, metalness, and optional base tint.
+const CABIN_FINISHES = {
+  skin: {map:'skin', values:[.76,.33,.37,.71], tint:[.66,.68,.65], cylindrical:true},
+  aluminum: {map:'metal', values:[.62,.18,.33,.74], tint:[.66,.68,.65]},
+  primer: {map:'paint', values:[.34,.22,.68,.07], tint:[.51,.52,.30]},
+  bronzeGreen: {map:'paint', values:[.29,.24,.60,.08], tint:[.19,.27,.24]},
+  enamel: {map:'paint', values:[.25,.18,.47,.06]},
+  rubber: {map:'rubber', values:[.16,.58,.84,0], tint:[.27,.26,.24]},
+  plywood: {map:'wood', values:[.49,.28,.55,0], tint:[.55,.40,.25]},
+  fabric: {map:'fabric', values:[.12,.32,.91,0]},
+  steel: {map:'metal', values:[.16,.20,.39,.67]},
+  brass: {map:'metal', values:[.11,.11,.30,.72]}
+};
+
+function finishCabinMesh(mesh,finish) {
+  mesh.material.finish=finish;
+  return mesh;
+}
+
+function cabinFinish(node,material) {
+  if (material==='flash') return null;
+  if (/^(?:Waist|Radio)_floor$/.test(node)) return 'rubber';
+  if (material==='wood') return /^(?:Cockpit|Nose)_floor$/.test(node)?'aluminum':'plywood';
+  if (material==='cushion') return 'fabric';
+  if (material==='brass') return 'brass';
+  if (material==='frame') {
+    return /^(?:Bulkhead|Interior_Waist)/.test(node)?'aluminum':'primer';
+  }
+  if (node==='Interior_lining') return 'aluminum';
+  if (/^(?:Pilot_seat|Copilot_seat|Cockpit_center_console|Control_yoke)/.test(node)) return 'bronzeGreen';
+  if (material==='interior' || material==='panel' || material==='dark' || material==='bomb_proxy') return 'enamel';
+  return 'steel';
+}
+
+function cabinSurfacePixels(type,size) {
+  const heights=new Float32Array(size*size);
+  const pixels=new Uint8Array(size*size*4);
+  const wrap=x=>(x%size+size)%size;
+  const square=x=>x*x;
+  const random=(x,y)=>{
+    let hash=Math.imul(wrap(x)+17,1597334677)^Math.imul(wrap(y)+53,3812015801);
+    hash=Math.imul(hash^(hash>>>16),2246822519);
+    return ((hash^(hash>>>13))>>>0)/4294967295;
+  };
+  const noise=(x,y,columns,rows=columns)=>{
+    const u=x*columns/size, v=y*rows/size, i=Math.floor(u), j=Math.floor(v);
+    const a=u-i,b=v-j, sx=a*a*(3-2*a),sy=b*b*(3-2*b);
+    const cell=(dx,dy)=>random((i+dx)%columns,(j+dy)%rows);
+    return lerp(lerp(cell(0,0),cell(1,0),sx),lerp(cell(0,1),cell(1,1),sx),sy);
+  };
+  const toByte=value=>Math.round(clamp(value,0,1)*255);
+  for (let y=0;y<size;y++) {
+    for (let x=0;x<size;x++) {
+      const i=y*size+x, fine=random(x,y), broad=noise(x,y,5), grain=noise(x,y,57,8);
+      let height, tone, roughness;
+      switch (type) {
+        case 'skin':
+        case 'metal': {
+          const scuff=Math.max(0,(grain-.67)*2.3)*noise(x,y,11);
+          height=.45*broad+.16*grain+.045*fine+.23*scuff;
+          tone=.50+.25*(broad-.5)+.21*scuff+.05*(fine-.5);
+          roughness=.48+.22*(broad-.5)+.16*scuff;
+          if (type==='skin') {
+            // A shallow lap joint with a row of flush fasteners in the skin.
+            const u=(x+.5)/size, v=(y+.5)/size;
+            const dx=(((u*11)%1)-.5)/11;
+            const rivet=square(Math.max(0,1-Math.hypot(dx,v-.035)/.012));
+            const seam=Math.max(0,1-Math.min(v,1-v)/.009);
+            height+=.55*rivet-.31*seam;
+            tone+=.21*rivet-.15*seam;
+            roughness+=.21*seam;
+          }
+          break;
+        }
+        case 'paint': {
+          const mottling=noise(x,y,19), chipped=Math.max(0,(fine-.95)*11)*Math.max(0,(broad-.45)*2);
+          height=.58*mottling+.12*fine-.32*chipped;
+          tone=.48+.25*(broad-.5)+.11*(mottling-.5)+.24*chipped;
+          roughness=.54+.28*(mottling-.5)-.14*chipped;
+          break;
+        }
+        case 'rubber': {
+          // Rounded pyramids on the floor mat, spaced roughly two centimeters apart.
+          const cellX=((x+.5)*8/size)%1, cellY=((y+.5)*8/size)%1;
+          const tread=square(Math.max(0,1-2*Math.max(Math.abs(cellX-.5),Math.abs(cellY-.5))));
+          height=.83*tread+.035*fine;
+          tone=.43+.29*tread+.12*(broad-.5)+.06*(fine-.5);
+          roughness=.68+.13*(broad-.5)-.26*tread;
+          break;
+        }
+        case 'wood': {
+          const fiber=.5+.5*Math.sin(2*Math.PI*(19*x/size+2.3*noise(x,y,7,3)+.35*grain));
+          height=.38*fiber+.32*grain+.045*fine;
+          tone=.38+.19*fiber+.20*grain+.12*broad;
+          roughness=.52+.19*(grain-.5);
+          break;
+        }
+        case 'fabric': {
+          const strandX=Math.sin(2*Math.PI*28*x/size), strandY=Math.sin(2*Math.PI*28*y/size);
+          const weave=.5+.5*strandX*strandY;
+          height=.30*weave+.24*broad+.10*fine;
+          tone=.41+.17*weave+.16*(broad-.5);
+          roughness=.58+.20*weave;
+          break;
+        }
+      }
+      heights[i]=height;
+      pixels[i*4]=toByte(tone);
+      pixels[i*4+3]=toByte(roughness);
+    }
+  }
+  const sample=(x,y)=>heights[wrap(y)*size+wrap(x)];
+  for (let y=0;y<size;y++) {
+    for (let x=0;x<size;x++) {
+      const i=(y*size+x)*4;
+      pixels[i+1]=toByte(.5+(sample(x+1,y)-sample(x-1,y))*1.65);
+      pixels[i+2]=toByte(.5+(sample(x,y+1)-sample(x,y-1))*1.65);
+    }
+  }
+  return pixels;
+}
+
+
 const $ = id => document.getElementById(id);
 const unpack = data => Uint8Array.from(atob(data), byte => byte.charCodeAt(0));
 
@@ -958,30 +1081,67 @@ class V7Renderer {
       attribute vec3 position, normal;
       attribute vec2 uv;
       uniform mat4 world, vp;
-      varying vec3 N, P, local;
+      varying vec3 N, P, local, localNormal;
       varying vec2 UV;
       void main() {
         vec4 p = world * vec4(position, 1.0);
         P = p.xyz;
-        N = mat3(world) * normal;
+        vec3 x=world[0].xyz, y=world[1].xyz, z=world[2].xyz;
+        vec3 first=cross(y,z);
+        mat3 cofactors=mat3(first,cross(z,x),cross(x,y));
+        N=cofactors*normal*sign(dot(x,first));
+        localNormal=normal;
         UV = uv;
         local = position;
         gl_Position = vp * p;
       }`;
     const fragment = `
       precision highp float;
-      varying vec3 N, P, local;
+      varying vec3 N, P, local, localNormal;
       varying vec2 UV;
       uniform vec4 color;
       uniform vec3 eye, emissive;
-      uniform sampler2D tex;
-      uniform bool textured, crt;
+      uniform sampler2D tex, finishMap;
+      uniform mat4 world;
+      uniform vec4 finish;
+      uniform bool textured, crt, cylindricalFinish;
       uniform float glass;
       uniform int paint, contactMark;
+
+      // Project the same tile along the three mesh axes. GB stores the two
+      // signed height slopes, R is tone, and A is roughness variation.
+      vec2 sampleFinish(inout vec3 n) {
+        if (cylindricalFinish) {
+          // Keep the angular wrap under the fuselage and tile ten times around it.
+          float angle=atan(-local.x,local.y);
+          vec2 uv=vec2(angle*1.59154943,local.z/finish.x);
+          vec4 grain=texture2D(finishMap,uv);
+          vec2 slope=grain.gb*2.0-1.0;
+          vec2 tangent=vec2(-local.y,local.x)/max(length(local.xy),.001);
+          vec3 gradient=mat3(world)*vec3(tangent*slope.x,slope.y);
+          n=normalize(n-finish.y*(gradient-n*dot(gradient,n)));
+          return grain.ra;
+        }
+        vec3 weight=pow(abs(normalize(localNormal)),vec3(6.0));
+        weight/=max(dot(weight,vec3(1.0)),.0001);
+        vec3 uv=local/finish.x;
+        vec4 x=texture2D(finishMap,uv.yz);
+        vec4 y=texture2D(finishMap,uv.zx);
+        vec4 z=texture2D(finishMap,uv.xy);
+        vec2 dx=x.gb*2.0-1.0, dy=y.gb*2.0-1.0, dz=z.gb*2.0-1.0;
+        vec3 slope=vec3(0.0,dx)*weight.x+vec3(dy.y,0.0,dy.x)*weight.y+vec3(dz,0.0)*weight.z;
+        slope=mat3(world)*slope;
+        n=normalize(n-finish.y*(slope-n*dot(slope,n)));
+        return x.ra*weight.x+y.ra*weight.y+z.ra*weight.z;
+      }
+
       void main() {
         vec3 n = normalize(N), v = normalize(eye-P);
         if (dot(n,v)<0.0) n = -n;
         vec3 sun = normalize(vec3(-.4,.82,.45));
+        bool surfaced=finish.x>0.0;
+        vec2 grain=vec2(.5);
+        if (surfaced) grain=sampleFinish(n);
         float lit = .48+.53*max(0.0,dot(n,sun))+.13*max(0.0,dot(n,normalize(vec3(.8,-.4,-.4))));
         float sheen = pow(max(0.0,dot(n,normalize(sun+v))),26.0)*.15;
         vec3 c = color.rgb;
@@ -993,9 +1153,23 @@ class V7Renderer {
           c = local.z < -3.2 ? vec3(.65,.15,.12) : vec3(.61,.65,.67);
         } else if (paint==4) {
           c = mix(vec3(.26,.34,.42),vec3(.22,.32,.22),pattern);
-        } else if (paint==5) c = vec3(.56,.60,.55);
+        } else if (paint==5 && !surfaced) c = vec3(.56,.60,.55);
         vec4 sampleColor = textured ? texture2D(tex,UV) : vec4(1.0);
-        c = c * sampleColor.rgb * lit + vec3(sheen) + emissive;
+        c *= sampleColor.rgb;
+        if (surfaced) {
+          float roughness=clamp(finish.z+(grain.y-.5)*.52,.12,.96);
+          float metal=finish.w;
+          float halfAngle=max(0.0,dot(n,normalize(sun+v)));
+          float sparkle=pow(halfAngle,mix(104.0,6.0,roughness));
+          float reflection=smoothstep(-.32,.85,reflect(-v,n).y);
+          c*=mix(.71,1.27,grain.x);
+          vec3 specular=mix(vec3(.06),c,metal*.83);
+          c=c*lit*(1.0-metal*.51)
+            +specular*(sparkle*(1.14-.61*roughness)+metal*(.18+.46*reflection));
+        } else {
+          c=c*lit+vec3(sheen);
+        }
+        c+=emissive;
         float alpha = color.a * sampleColor.a;
         if (glass>0.0) {
           vec3 reflected = reflect(-v,n);
@@ -1072,11 +1246,14 @@ class V7Renderer {
          gl_FragColor=vec4(c,1.);
        }`);
     this.a = Object.fromEntries(['position','normal','uv'].map(k => [k,gl.getAttribLocation(this.program,k)]));
-    this.u = Object.fromEntries(['vp','world','eye','color','emissive','tex','textured','crt','paint','glass','contactMark'].map(k => [k,gl.getUniformLocation(this.program,k)]));
+    this.u = Object.fromEntries(['vp','world','eye','color','emissive','tex','textured','crt','paint','glass',
+      'contactMark','finish','finishMap','cylindricalFinish'].map(k => [k,gl.getUniformLocation(this.program,k)]));
     this.skyA = gl.getAttribLocation(this.skyProgram, 'p');
     this.skyU = Object.fromEntries(['forward','right','up','cloudEye','cloudField','aspect','time','halfView','crt','hangar'].map(k => [k,gl.getUniformLocation(this.skyProgram,k)]));
     this.skyTriangle = this.buffer(new Float32Array([-1,-1,3,-1,-1,3]));
     this.cloudField = this.cloudTexture();
+    this.finishTextures = Object.fromEntries(Array.from(new Set(Object.values(CABIN_FINISHES).map(f=>f.map)),
+      name=>[name,this.finishTexture(name)]));
     this.assets = {};
     this.decal = this.labelTexture();
   }
@@ -1115,6 +1292,16 @@ class V7Renderer {
     const gl = this.gl;
     gl.bindTexture(gl.TEXTURE_2D,texture);
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);
+  }
+
+  finishTexture(name) {
+    const gl=this.gl, texture=gl.createTexture(), size=256;
+    gl.bindTexture(gl.TEXTURE_2D,texture);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,size,size,0,gl.RGBA,gl.UNSIGNED_BYTE,cabinSurfacePixels(name,size));
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    return texture;
   }
 
   cloudTexture() {
@@ -1204,7 +1391,7 @@ class V7Renderer {
       const a = primitive.attributes, m = doc.materials[primitive.material], pbr = m.pbrMetallicRoughness;
       const texture = pbr.baseColorTexture ? textures[doc.textures[pbr.baseColorTexture.index].source] : null;
       return this.primitive(access(a.POSITION),access(a.NORMAL),access(a.TEXCOORD_0),
-        {color:pbr.baseColorFactor,emissive:m.emissiveFactor,blend:m.alphaMode==='BLEND',
+        {name:m.name,color:pbr.baseColorFactor,emissive:m.emissiveFactor,blend:m.alphaMode==='BLEND',
           airframe:m.name==='airframe',glass:m.alphaMode==='BLEND' && /glass|glazing/i.test(m.name)?1:0},texture);
     }));
     const props = (doc.animations || []).find(a => a.name === 'Propellers');
@@ -1213,7 +1400,8 @@ class V7Renderer {
       return {node: channel.target.node, path: channel.target.path, times: access(s.input), values: access(s.output)};
     }) : [];
     const items = doc.nodes.flatMap((n,i) => n.mesh === undefined ? [] :
-      meshes[n.mesh].map(mesh => ({i, name:n.name, mesh})));
+      meshes[n.mesh].map(mesh => ({i, name:n.name, mesh,
+        finish:key==='CABIN'?cabinFinish(n.name,mesh.material.name):undefined})));
     const rest = nodeMatrices(doc,doc.nodes);
     const fallbackRotors = new Map();
     if (!channels.length) {
@@ -1263,11 +1451,11 @@ class V7Renderer {
         rotors.set(rotor,{disc:rotation, blades:multiply(rotation,trs({translation:V.scale(rotor.center,-1)}))});
       }
     }
-    for (const {i,name,mesh} of asset.items) {
+    for (const {i,name,mesh,finish} of asset.items) {
       if (cached.visible[i] && filter(name)) {
         const rotor=rotors.get(asset.fallbackRotors.get(i));
         const matrix=rotor ? multiply(rotor.blades,cached.world[i]) : cached.world[i];
-        this.queue(mesh,multiply(root,matrix),mesh.material.airframe ? paint : 0);
+        this.queue(mesh,multiply(root,matrix),mesh.material.airframe ? paint : 0,finish);
       }
     }
     if (blur && rotors.size) {
@@ -1279,8 +1467,8 @@ class V7Renderer {
     }
   }
 
-  queue(mesh, matrix, paint = 0) {
-    const item = {mesh, matrix, paint, contactMark:this.contactMark};
+  queue(mesh, matrix, paint = 0, finish=mesh.material.finish) {
+    const item = {mesh, matrix, paint, finish, contactMark:this.contactMark};
     if (this.frustum) {
       const {center,half}=mesh.bounds ??= meshBounds(mesh);
       item.center=transform(matrix,center);
@@ -1299,7 +1487,7 @@ class V7Renderer {
 
   begin(eye, forward, up, crt, time, hangar, panel=null, reuseScene=false,cloudEye=eye) {
     const gl = this.gl, c = this.canvas;
-    const dpr = Math.min(window.devicePixelRatio || 1,1.5);
+    const dpr = window.devicePixelRatio || 1;
     const w = Math.max(1,Math.round(c.clientWidth*dpr)), h = Math.max(1,Math.round(c.clientHeight*dpr));
     if (c.width !== w || c.height !== h) { c.width=w; c.height=h; }
     if (!reuseScene) { this.opaque = []; this.alpha = []; this.contactMark = 0; }
@@ -1334,6 +1522,7 @@ class V7Renderer {
     gl.uniform3fv(this.u.eye,eye);
     gl.uniform1i(this.u.crt,crt);
     gl.uniform1i(this.u.tex,0);
+    gl.uniform1i(this.u.finishMap,1);
     return vp;
   }
 
@@ -1342,10 +1531,25 @@ class V7Renderer {
     const visible = ({center,half})=>!this.frustum || this.frustum.every(([x,y,z,d])=>
       x*center[0]+y*center[1]+z*center[2]+d+
         Math.abs(x)*half[0]+Math.abs(y)*half[1]+Math.abs(z)*half[2]>=0);
-    const draw = ({mesh,matrix,paint,contactMark}) => {
+    let boundFinish=null, boundMap=null;
+    const draw = ({mesh,matrix,paint,finish,contactMark}) => {
       const m = mesh.material;
+      const surface=CABIN_FINISHES[finish];
       gl.uniformMatrix4fv(u.world,false,matrix);
-      gl.uniform4fv(u.color,m.color);
+      if (surface?.tint) gl.uniform4f(u.color,...surface.tint,m.color[3]);
+      else gl.uniform4fv(u.color,m.color);
+      if (surface!==boundFinish) {
+        boundFinish=surface;
+        gl.uniform1i(u.cylindricalFinish,Boolean(surface?.cylindrical));
+        if (surface) gl.uniform4fv(u.finish,surface.values);
+        else gl.uniform4f(u.finish,0,0,0,0);
+      }
+      if (surface && surface.map!==boundMap) {
+        boundMap=surface.map;
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D,this.finishTextures[boundMap]);
+        gl.activeTexture(gl.TEXTURE0);
+      }
       gl.uniform3fv(u.emissive,m.emissive || [0,0,0]);
       gl.uniform1i(u.paint,paint);
       gl.uniform1i(u.contactMark,contactMark);
@@ -1471,6 +1675,11 @@ const exteriorSperryPart = name=>/^Exterior(?:Gun_(Dorsal|Ball)_|_turret_(-4\.98
 
 function postAngles(side,d) {
   return [wrapAngle(Math.atan2(d[0],d[2])-POST_HEADING[side]),Math.atan2(d[1],Math.hypot(d[0],d[2]))];
+}
+
+function postCanTraverse(side,[yaw,pitch]) {
+  const [[minYaw,maxYaw],[minPitch,maxPitch]]=POST_LIMITS[side];
+  return yaw>=minYaw && yaw<=maxYaw && pitch>=minPitch && pitch<=maxPitch;
 }
 
 function postAimRatio(side,angles) {
@@ -1625,6 +1834,10 @@ function makeCheyenne(renderer) {
       const p=rear(i/18,0);
       g.cylinder(p,V.add(p,[0,0,-.010]),.004,10);
     }
+    for (const sign of [-1,1]) for (let i=1;i<9;i++) {
+      const p=side(sign,i/9,1);
+      g.cylinder(p,V.add(p,[sign*.009,.005,0]),.0036,10);
+    }
   });
   const fairing=shape(renderer,metal,g=>{
     for (const sign of [-1,1]) {
@@ -1662,7 +1875,14 @@ function makeCheyenne(renderer) {
     for (const hand of [-1,1]) {
       const x=hand*.129;
       g.beam([x,.322,-6.05],[x,.322,-6.59],.093,.032);
-      for (const side of [-1,1]) g.beam([x+side*.046,.344,-6.05],[x+side*.046,.344,-6.59],.013,.035);
+      for (const side of [-1,1]) {
+        const edge=x+side*.046;
+        g.beam([edge,.344,-6.05],[edge,.344,-6.59],.013,.035);
+        for (let i=0;i<10;i++) {
+          const z=-6.075-i*.052;
+          g.cylinder([edge,.358,z],[edge,.364,z],.0038,10);
+        }
+      }
     }
   });
   const feeds=shape(renderer,[.45,.36,.22,1],g=>{
@@ -1691,6 +1911,39 @@ function barrelJacket(g,radius,start,end) {
       [normal(i),normal(i+1),normal(i+1),normal(i)]);
   }
   g.cylinder([0,y,start],[0,y,end],radius*.51,32);
+}
+
+function barrelTip(g,radius,start,end) {
+  const y=BARREL_LINE[0][1], bore=radius*.51;
+  const lip=end+.012, recess=end+.023, sectors=48;
+  g.cylinder([0,y,start],[0,y,lip],radius*.81,sectors);
+  const point=(a,r,z)=>[Math.cos(a)*r,y+Math.sin(a)*r,z];
+  for (let i=0;i<sectors;i++) {
+    const a=i*2*Math.PI/sectors, b=(i+1)*2*Math.PI/sectors;
+    g.quad(point(a,radius,lip),point(b,radius,lip),point(b,radius,end),point(a,radius,end));
+    g.quad(point(a,radius,end),point(b,radius,end),point(b,bore,end),point(a,bore,end));
+    g.quad(point(a,bore,end),point(b,bore,end),point(b,bore,recess),point(a,bore,recess));
+  }
+}
+
+function receiverFittings(renderer,compact=false) {
+  const width=compact?.054:.0825, cover=compact?.065:.097, rear=compact?.212:.22;
+  const mesh=shape(renderer,[.33,.34,.32,1],g=>{
+    for (const side of [-1,1]) {
+      const x=side*width;
+      for (const z of [-.102,-.053,.132,.179]) {
+        g.cylinder([x,.012,z],[x+side*.004,.012,z],.006,12);
+      }
+      g.beam([x,.036,-.088],[x,.036,.206],.008,.006);
+      const hinge=x*.89;
+      g.cylinder([hinge,cover-.016,.151],[hinge,cover-.016,.197],.010,16);
+      g.beam([x,.029,rear-.021],[x,.029,rear+.007],.017,.018);
+    }
+    // Keep the top cover detail outside the sight axis.
+    g.beam([-.032,cover,.12],[-.032,cover,.189],.014,.008);
+    g.beam([.032,cover,.12],[.032,cover,.189],.014,.008);
+  });
+  return finishCabinMesh(mesh,'steel');
 }
 
 function makeSperryModels(renderer) {
@@ -1753,6 +2006,11 @@ function makeSperryModels(renderer) {
       const a=i*Math.PI/20, p=track(-.052,a);
       g.cylinder(p,V.add(p,[.006*Math.sin(a),0,.006*Math.cos(a)]),.006,10);
     }
+    for (const a of [-2.45,-1.62,-.75,.75,1.62,2.45]) {
+      const low=track(-.113,a), high=track(-.073,a);
+      g.beam(low,high,.027,.014);
+      g.cylinder(high,V.add(high,[.009*Math.sin(a),0,.009*Math.cos(a)]),.006,12);
+    }
   });
   const sphere=(c,phi,r=BALL_RADIUS)=>[r*Math.sin(c)*Math.cos(phi),r*Math.sin(c)*Math.sin(phi),r*Math.cos(c)];
   const ballPorts=twinGunPorts(SPERRY_GUN_SPACING[BALL_POST],.048,p=>p[1]+.034,p=>.064-p[1],p=>p[2]-.25);
@@ -1778,6 +2036,10 @@ function makeSperryModels(renderer) {
       const phi=col*Math.PI/40;
       roundedFrame(g,Array.from({length:19},(_,i)=>sphere(lerp(8,16,i/18)*Math.PI/44,phi,BALL_RADIUS+.003)),
         [0,0,1],.011,.010);
+      for (let i=0;i<6;i++) {
+        const p=sphere(lerp(8.2,15.8,i/5)*Math.PI/44,phi,BALL_RADIUS+.007);
+        g.cylinder(p,V.scale(p,1.008),.0035,10);
+      }
     }
   });
   const ballWindow=shape(renderer,dark,g=>{
@@ -1863,7 +2125,7 @@ function makeSperryModels(renderer) {
     g.beam([0,.015,.22],[0,.015,-.13],.108,.100);
     g.beam([0,.015,.10],[0,.075,.05],.058);
     barrelJacket(g,.027,-.08,-.66);
-    g.cylinder([0,.015,-.66],[0,.015,-.95],.015,36);
+    barrelTip(g,.017,-.66,-.95);
     g.beam([-.063,-.04,.13],[-.063,-.04,-.07],.021);
   });
   const optic=shape(renderer,dark,g=>{
@@ -1992,8 +2254,9 @@ function createCabinDetails(r) {
   const waistOpenings=V7_CABIN.stations.map(({side,opening:[z0,z1,y0,y1]})=>
     [p=>side*p[0]-.35,p=>p[2]-z0+.023,p=>z1+.023-p[2],p=>p[1]-y0+.023,p=>y1+.023-p[1]]);
   const bottleSupports=[[-.56,1.44],[-.56,1.75],[.41,-1.58],[.37,-1.91]];
+  const finish=(name,color,fill)=>finishCabinMesh(shape(r,color,fill),name);
   return [
-    shape(r,[.38,.42,.29,1],g => {
+    finish('primer',[.38,.42,.29,1],g => {
       for (const rib of ribs) {
         for (let i=0;i<rib.length;i++) g.beam(rib[i],rib[(i+1)%rib.length],.051,.045);
       }
@@ -2002,7 +2265,7 @@ function createCabinDetails(r) {
       }
       cutMeshOpenings(g,[...waistOpenings,lowerBallOpening]);
     }),
-    shape(r,[.22,.26,.17,1],g => {
+    finish('aluminum',[.22,.26,.17,1],g => {
       for (const bulkhead of bulkheads) {
         for (let i=0;i<bulkhead.length;i++) {
           const a=bulkhead[i], b=bulkhead[(i+1)%bulkhead.length];
@@ -2018,7 +2281,7 @@ function createCabinDetails(r) {
       }
       cutMeshOpenings(g,[lowerBallOpening]);
     }),
-    shape(r,[.32,.26,.16,1],g => {
+    finish('rubber',[.32,.26,.16,1],g => {
       for (let x=-.58;x<.58;x+=.115) {
         const faces=floor.map(([z,left,right])=>{
           const a=clamp(x-.056,left,right), b=clamp(x+.056,left,right);
@@ -2037,7 +2300,7 @@ function createCabinDetails(r) {
       g.beam([0,-.42,-2.44],[0,-.42,2.25],.38,.049);
       cutMeshOpenings(g,[ballOpening]);
     }),
-    shape(r,[.83,.64,.11,1],g => {
+    finish('enamel',[.83,.64,.11,1],g => {
       for (const [x,z] of bottleSupports) {
         const y=-.43;
         g.cylinder([x,y,z],[x,y+.07,z],.06,18,.106);
@@ -2045,7 +2308,7 @@ function createCabinDetails(r) {
         g.cylinder([x,y+.53,z],[x,y+.62,z],.106,18,.043);
       }
     }),
-    shape(r,[.22,.24,.18,1],g => {
+    finish('steel',[.22,.24,.18,1],g => {
       for (const [x,z] of bottleSupports) {
         for (const y of [-.29,-.06]) g.cylinder([x,y,z],[x,y+.034,z],.11);
         g.cylinder([x,.19,z],[x,.235,z],.031);
@@ -2053,7 +2316,7 @@ function createCabinDetails(r) {
         g.beam([x,.225,z],[x,.35,z+.11],.016);
       }
     }),
-    shape(r,[.31,.34,.27,1],g=>{
+    finish('primer',[.31,.34,.27,1],g=>{
       for (const side of [-1,1]) {
         for (const z of [12.54,13.02,13.49,13.95]) {
           g.beam([side*.54,-.42,z],[side*.65,-.26,z],.027);
@@ -2072,11 +2335,11 @@ function createCabinDetails(r) {
       g.beam([0,.25,-6.20],[0,.442,-6.26],.048);
       g.cylinder([0,.258,-6.20],[0,.291,-6.20],.077,20);
     }),
-    shape(r,[.24,.20,.14,1],g=>{
+    finish('fabric',[.24,.20,.14,1],g=>{
       ellipsoidSkin(g,[0,.469,-6.205],[.151,.041,.119],16,32);
       ellipsoidSkin(g,[0,.46,-6.308],[.061,.032,.122],14,28);
     }),
-    shape(r,[.13,.16,.13,1],g=>{
+    finish('enamel',[.13,.16,.13,1],g=>{
       // Keep the cable bundles against the sides, clear of the central passage.
       for (const side of [-1,1]) {
         for (const y of [.27,.297]) {
@@ -2096,7 +2359,7 @@ function createCabinDetails(r) {
         for (const y of [.067,.081,.095]) g.beam([.453,y,z-.095],[.453,y,z+.055],.006);
       }
     }),
-    shape(r,[.64,.65,.53,1],g=>{
+    finish('aluminum',[.64,.65,.53,1],g=>{
       for (const side of [-1,1]) {
         for (const z of [12.54,13.02,13.49,13.95]) {
           g.cylinder([side*.645,-.255,z],[side*.632,-.255,z],.007,12);
@@ -2114,14 +2377,15 @@ class WaistCabin {
     this.renderer = renderer;
     this.interior = renderer.model('CABIN');
     this.exterior = renderer.model('B17G');
-    this.shell = renderer.generated(V7_CABIN.shell,[.56,.60,.55]);
-    this.liner = renderer.generated(V7_CABIN.liner,[.33,.40,.28]);
-    this.frames = renderer.generated(V7_CABIN.frames,[.44,.49,.36]);
+    const surface=(data,color,finish)=>finishCabinMesh(renderer.generated(data,color),finish);
+    this.shell = surface(V7_CABIN.shell,[.56,.60,.55],'skin');
+    this.liner = surface(V7_CABIN.liner,[.33,.40,.28],'skin');
+    this.frames = surface(V7_CABIN.frames,[.44,.49,.36],'aluminum');
     this.tailFin = renderer.generated(V7_CABIN.tailFin,[.56,.60,.55]);
     this.tailplanes = renderer.generated(V7_CABIN.tailplanes,[.56,.60,.55]);
     this.outerFuselage = renderer.generated(V7_CABIN.outerFuselage,[.56,.60,.55]);
-    this.ballCollar = renderer.generated(V7_CABIN.ballCollar,[.35,.39,.35]);
-    this.dorsalCollar = renderer.generated(V7_CABIN.dorsalCollar,[.35,.39,.35]);
+    this.ballCollar = surface(V7_CABIN.ballCollar,[.35,.39,.35],'primer');
+    this.dorsalCollar = surface(V7_CABIN.dorsalCollar,[.35,.39,.35],'primer');
     this.details = createCabinDetails(renderer);
     this.emptyCase = emptyBrass(renderer);
     this.label = shape(renderer,[1,1,1,1],g => {
@@ -2205,8 +2469,16 @@ class WaistCabin {
       [side,[-1,1].map(hand=>({side,hand}))]));
     this.turretBarrel = shape(renderer,[.145,.15,.15,1],g=>{
       barrelJacket(g,.028,-.085,-.79);
-      g.cylinder([0,.015,-.79],[0,.015,-.95],.017,40);
+      g.cylinder([0,.015,-.081],[0,.015,-.103],.031,48);
+      barrelTip(g,.019,-.79,-.95);
     });
+    this.waistBarrel = finishCabinMesh(shape(renderer,[.16,.16,.15,1],g=>{
+      barrelJacket(g,.044,-.135,-.665);
+      for (const z of [-.136,-.653]) g.cylinder([0,.015,z+.011],[0,.015,z-.011],.045,48);
+      barrelTip(g,.024,-.665,-.95);
+    }),'steel');
+    this.receiverFittings=receiverFittings(renderer);
+    this.sperryReceiverFittings=receiverFittings(renderer,true);
     this.chinBarrel = shape(renderer,[.13,.14,.14,1],g=>{
       const [,y,muzzle]=BARREL_LINE[1];
       g.cylinder([0,y,-.085],[0,y,-.49],.023,40);
@@ -2269,7 +2541,11 @@ class WaistCabin {
       for (const x of [-.065,.065]) {
         g.beam([x,-.056,0],[x,.060,0],.010,.018);
         g.cylinder([x,.056,-.024],[x,.056,-.010],.009,12);
+        g.cylinder([x,-.047,-.015],[x,-.047,-.009],.006,12);
+        g.cylinder([x,-.043,.016],[x,-.043,.022],.004,10);
       }
+      g.beam([-.073,-.060,.014],[.073,-.060,.014],.013,.019);
+      g.beam([-.053,.069,.011],[.053,.069,.011],.009,.021);
     });
     this.chinGlass = shape(renderer,[.40,.62,.56,.23],g=>
       g.quad([-.059,-.048,0],[.059,-.048,0],[.059,.05,0],[-.059,.05,0]),null,null,.45);
@@ -2337,6 +2613,17 @@ class WaistCabin {
         }
       }
     }));
+    for (const mesh of [this.tailFrame,this.tailFairing,this.tailShield,this.chinHousing,this.chinPanel,
+      this.sperry.domeFrame,this.sperry.dorsalSkirt,this.sperry.ball,this.sperry.ballBezel]) finishCabinMesh(mesh,'aluminum');
+    for (const mesh of [this.tailBacking,this.tailShieldRim,this.tailTrays,this.chinCovers,this.chinFlange,
+      this.chinSight,this.chinSightSuspension,this.chinController,this.tailSight,this.frontSight,this.rearSight,
+      this.turretBarrel,this.chinBarrel,this.sperry.dorsalStand,this.sperry.dorsalControls,
+      this.sperry.ballBearing,this.sperry.ballHanger,this.sperry.ballInterior,this.sperry.gunBody,
+      this.sperry.optic,...this.supports]) finishCabinMesh(mesh,'steel');
+    finishCabinMesh(this.tailFloor,'rubber');
+    finishCabinMesh(this.tailFeeds,'brass');
+    finishCabinMesh(this.emptyCase,'brass');
+    finishCabinMesh(this.sperry.dorsalBins,'enamel');
   }
 
   showExterior(name) {
@@ -2350,6 +2637,7 @@ class WaistCabin {
       name !== 'Interior_longitudinal_stringers' && name !== 'Waist_floor' && name !== 'Tail_gunner_seat' &&
       name !== 'BallTurret_access_ring' && name !== 'Tail_floor' &&
       !/^Tail_(left|right)_(barrel|yoke)$/.test(name) &&
+      !/^Waist_(starboard|port)_barrel$/.test(name) &&
       !/^Chin_(left|right)_(barrel|grips|yoke)$/.test(name) && !/^(Dorsal|Ball)_(left|right)(_|$)/.test(name) &&
       !name.startsWith('Interior_Waist_') && !name.startsWith('Bulkhead_doorframe_1.55') &&
       !name.startsWith('Bulkhead_doorframe_5.55');
@@ -2451,7 +2739,7 @@ class WaistCabin {
         [DORSAL_POST]:meshCollider('Sperry_dorsal',[s.dome,s.domeFrame,s.dorsalSkirt]),
         [BALL_POST]:meshCollider('Sperry_ventral',[s.ball,s.ballGlass,s.ballBezel,s.ballWindow]),
         ballMount:meshCollider('Sperry_ventral_mount',[s.ballBearing,s.ballHanger]),
-        waist:meshCollider('Waist_Browning',[this.turretBarrel,this.frontSight,this.rearSight]),
+        waist:meshCollider('Waist_Browning',[this.waistBarrel,this.frontSight,this.rearSight]),
         tail:meshCollider('Cheyenne_Browning',[this.turretBarrel]),
         tailShield:meshCollider('Cheyenne_shield',[this.tailShield,this.tailShieldRim]),
         chinBarrel:meshCollider('Bendix_Browning',[this.chinBarrel]),
@@ -2523,6 +2811,8 @@ class WaistCabin {
         r.queue(this.emptyCase,multiply(root,casePose));
       }
       const bore=multiply(root,gun.bore);
+      r.queue(this.waistBarrel,bore);
+      r.queue(this.receiverFittings,bore);
       r.queue(this.frontSight,bore);
       r.queue(this.rearSight,bore);
       r.queue(this.label,multiply(root,toGame));
@@ -2535,6 +2825,8 @@ class WaistCabin {
       pose[station.offset].translation=[0,0,g.recoil];
       pose[station.flash].scale=g.flash>0?[1,1,1]:[0,0,0];
       r.queue(station.side===CHIN_POST?this.chinBarrel:this.turretBarrel,multiply(root,gun.bore));
+      const receiver=multiply(gun.bore,trs(pose[station.receiver]));
+      r.queue(this.receiverFittings,multiply(root,receiver));
       return gun.mount;
     };
     const tailMounts=this.tail.map(station=>{
@@ -2588,6 +2880,7 @@ class WaistCabin {
     for (const station of this.gunsAt(side)) {
       const gun=this.gun(station,g.yaw,g.pitch,g.recoil);
       r.queue(parts.gunBody,multiply(root,gun.bore));
+      r.queue(this.sperryReceiverFittings,multiply(root,gun.bore));
       if (g.flash>0) {
         r.queue(parts.flash,multiply(root,multiply(gun.bore,trs({translation:BARREL_LINE[1]}))));
       }
@@ -3558,8 +3851,7 @@ class Mission {
     if (!armed) ai.burst=0;
     ai.burst-=dt; ai.rest-=dt;
     const [yawLimit,pitchLimit]=POST_LIMITS[side];
-    const inSector=([yaw,pitch])=>yaw>=yawLimit[0] && yaw<=yawLimit[1] &&
-      pitch>=pitchLimit[0] && pitch<=pitchLimit[1];
+    const inSector=angles=>postCanTraverse(side,angles);
     const observed=target=>V.add(target.pos,V.scale(target.vel,(t-target.time)*.90));
     const lookAt=target=>inversePoint(root,observed(target));
     let muzzle, from, inherited, drag;
@@ -3664,7 +3956,7 @@ class Mission {
 const UI = {
   'pt-BR': {
     subtitle:'B-17G FLYING FORTRESS · ARTILHARIA DEFENSIVA',
-    controls:'CLIQUE OU TOQUE EM UM PAINEL OU USE 1–6 PARA ASSUMIR O POSTO · MOUSE / WASD / TOQUE PARA MIRAR · CLIQUE / ESPAÇO / RT / LT PARA ATIRAR · Q / A B X Y PARA TRANSFERIR · ESC LIBERA O MOUSE · H PARA O HANGAR · A PARA A DEMO NO HANGAR',
+    controls:'CLIQUE OU TOQUE EM UM PAINEL OU USE 1–6 PARA ASSUMIR O POSTO · MOUSE / WASD / TOQUE / ANALÓGICO ESQUERDO PARA MIRAR · CLIQUE / ESPAÇO / LT / RT PARA ATIRAR · Q PARA TRANSFERIR · A/B/X/Y/RB/LB SELECIONAM POSTO · L3 MAIS PRÓXIMO · R3 MAIS INIMIGOS · ESC LIBERA O MOUSE · H PARA O HANGAR · A PARA A DEMO NO HANGAR',
     role:'FUNÇÃO',span:'ENVERGADURA',speed:'VEL. MÁXIMA',weapons:'ARMAMENTO',mesh:'MALHA 3D',
     demoButton:'DEMO IA [A]',demo:'DEMO IA',start:'▶ INICIAR COMBATE',missionOver:'MISSÃO ENCERRADA',
     hangar:'HANGAR 3D',retry:'VOAR NOVAMENTE',switchPost:'⇄ TROCAR POSTO [Q]',fire:'🔥 FOGO .50 CAL',
@@ -3682,7 +3974,7 @@ const UI = {
   },
   en: {
     subtitle:'B-17G FLYING FORTRESS · DEFENSIVE GUNNERY',
-    controls:'CLICK OR TAP A PANEL OR PRESS 1–6 TO TAKE OVER · MOUSE / WASD / TOUCH TO AIM · CLICK / SPACE / RT / LT TO FIRE · Q / A B X Y TO TRANSFER · ESC RELEASES MOUSE · H FOR HANGAR · A FOR DEMO IN HANGAR',
+    controls:'CLICK OR TAP A PANEL OR PRESS 1–6 TO TAKE OVER · MOUSE / WASD / TOUCH / LEFT STICK TO AIM · CLICK / SPACE / LT / RT TO FIRE · Q TO TRANSFER · A/B/X/Y/RB/LB SELECT STATIONS · L3 CLOSEST ENEMY · R3 MOST ENEMIES · ESC RELEASES MOUSE · H FOR HANGAR · A FOR DEMO IN HANGAR',
     role:'ROLE',span:'WINGSPAN',speed:'TOP SPEED',weapons:'ARMAMENT',mesh:'3D MESH',
     demoButton:'AI DEMO [A]',demo:'AI DEMO',start:'▶ START COMBAT',missionOver:'MISSION OVER',
     hangar:'3D HANGAR',retry:'FLY AGAIN',switchPost:'⇄ SWITCH STATION [Q]',fire:'🔥 FIRE .50 CAL',
@@ -4258,6 +4550,8 @@ const ZOOM_ACQUIRE = Math.cos(radians(4));
 const ZOOM_RELEASE = Math.cos(radians(6));
 const CONTACT_NAMES = {BF109:'Bf 109',FW190:'Fw 190',P51D:'P-51D',SPITFIRE:'Spitfire',B17G:'B-17G',B24J:'B-24J'};
 const STATION_PANEL_ORDER = [1,CHIN_POST,-1,DORSAL_POST,0,BALL_POST];
+const CONTROLLER_STATION_BUTTONS = [0,1,2,3,5,4]; // A, B, X, Y, RB, LB
+const CONTROLLER_STATION_LABELS = ['A','B','X','Y','RB','LB'];
 
 function stationLayout(width,height,touch,active=null) {
   const columns=width>=700 || width>height ? 3 : 2;
@@ -4603,23 +4897,69 @@ class Game {
 
   pollGamepad(dt) {
     const pads=Array.from(navigator.getGamepads?.() || []);
-    const pad=pads[this.padIndex] || pads.find(p=>p?.connected);
+    const previous=pads[this.padIndex];
+    const pad=previous?.connected?previous:pads.find(p=>p?.connected && p.mapping==='standard') ||
+      pads.find(p=>p?.connected);
     if (!pad?.connected) {
       this.padIndex=null; this.padFire=false; this.padButtons=[];
       return;
     }
     const same=this.padIndex===pad.index;
     this.padIndex=pad.index;
-    const buttons=Array.from(pad.buttons,b=>b.pressed || b.value>.28);
+    const buttons=Array.from(pad.buttons,b=>Boolean(b?.pressed || b?.value>.28));
     const analog=value=>Math.sign(value)*Math.max(0,Math.abs(value)-.17)/.83;
     const x=analog(pad.axes[0]||0), y=analog(pad.axes[1]||0);
     const interacted=buttons.some(Boolean)||x||y;
     if (interacted) this.idle=0;
-    if (this.state==='play') this.bumpAim(x*dt*1.61,-y*dt*1.52);
-    const pressed=buttons.slice(0,4).some((on,i)=>on && (!same || !this.padButtons[i]));
+    const pressed=index=>buttons[index] && (!same || !this.padButtons[index]);
+    const anyPressed=buttons.some((_,index)=>pressed(index));
+    const station=CONTROLLER_STATION_BUTTONS.findIndex(pressed);
+    const closest=pressed(10), most=pressed(11);
     this.padButtons=buttons;
     this.padFire=Boolean(buttons[6]||buttons[7]);
-    if (pressed && this.state==='play') this.mission.beginCross(this.firingInput());
+    if (anyPressed && this.state==='demo') {
+      this.hangar();
+      return;
+    }
+    if (anyPressed && this.state==='hangar') {
+      const triggerHeld=this.padFire;
+      this.start(false,true);
+      // A trigger used to start the game must be released before firing.
+      this.padFire=triggerHeld;
+      this.releaseFireAfterJump=triggerHeld;
+      return;
+    }
+    if (this.state!=='play') return;
+    if (station>=0) this.jumpToPost(STATION_PANEL_ORDER[station]);
+    else if (closest || most) this.jumpToPost(this.threatStation(!closest));
+    this.bumpAim(x*dt*1.61,-y*dt*1.52);
+  }
+
+  threatStation(byCount) {
+    const m=this.mission, root=modelMatrix(m.player);
+    const enemies=m.enemies.map(enemy=>inversePoint(root,enemy.pos));
+    let station=m.side, bestCount=0, bestRange=Infinity;
+    for (const side of [m.side,...STATION_PANEL_ORDER.filter(side=>side!==m.side)]) {
+      const gun=m.guns[side];
+      if (turretDisabled(gun) || gun.ammo<=0) continue;
+      const {eye}=this.cabin.sightLine(side,gun.yaw,gun.pitch);
+      let count=0, closest=Infinity;
+      for (const enemy of enemies) {
+        const offset=V.sub(enemy,eye), range=V.length(offset);
+        const angles=postAngles(side,offset);
+        if (range>VISUAL_CONTACT_RANGE || !postCanTraverse(side,angles)) continue;
+        const aimedEye=this.cabin.sightLine(side,...angles).eye;
+        if (!this.cabin.visibleFrom(aimedEye,enemy)) continue;
+        count++;
+        closest=Math.min(closest,range);
+      }
+      const better=byCount && count!==bestCount?count>bestCount:closest<bestRange;
+      if (!better) continue;
+      station=side;
+      bestCount=count;
+      bestRange=closest;
+    }
+    return station;
   }
 
   panelAt(event) {
@@ -4831,7 +5171,7 @@ class Game {
   }
 
   drawHud(panels,matrices,touch) {
-    const c=this.hud, ctx=this.ctx, dpr=Math.min(devicePixelRatio||1,1.5);
+    const c=this.hud, ctx=this.ctx, dpr=devicePixelRatio||1;
     const w=c.clientWidth, h=c.clientHeight;
     if (c.width!==Math.round(w*dpr) || c.height!==Math.round(h*dpr)) { c.width=Math.round(w*dpr); c.height=Math.round(h*dpr); }
     ctx.setTransform(dpr,0,0,dpr,0,0);
@@ -4964,7 +5304,8 @@ class Game {
     const zoom=this.stationZoom[side].level, operator=selected?l.playerControl:l.aiControl;
     const status=disabled?l.turretDisabled:zoom>1.1?`${zoom.toFixed(1)}× · ${operator}`:operator;
     ctx.textAlign='left';
-    ctx.fillText(`${index+1} ${l.stations[side]}`,6,14,Math.max(8,w-18-ctx.measureText(status).width));
+    const shortcut=this.padIndex==null?index+1:CONTROLLER_STATION_LABELS[index];
+    ctx.fillText(`${shortcut} ${l.stations[side]}`,6,14,Math.max(8,w-18-ctx.measureText(status).width));
     ctx.textAlign='right';
     if (disabled) ctx.fillStyle='#ffc0aa';
     ctx.fillText(status,w-6,14,w-12);
