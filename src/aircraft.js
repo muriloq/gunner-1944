@@ -10,7 +10,7 @@ const AIRCRAFT_SPECS = {
     span: '10.51 m',
     weapons: '4× MG 151/20mm + 2× MG 131',
     camoId: 1,
-    description: 'Armored BMW 801 radial engine, short nose with a yellow Western Front identification ring, and high-speed frontal and flank attacks on B-17 formations.'
+    description: 'Armored BMW 801 radial engine, short radial cowling, and high-speed frontal and flank attacks on B-17 formations.'
   },
   BF109: {
     key: 'BF109',

@@ -1,6 +1,6 @@
 # B-17 Gunner 1944
 
-Open [index.html](index.html) in your browser to play offline. It includes six exterior aircraft models from the v7 asset pack and the B‑17G interior. Drag to rotate aircraft in the hangar, use the mouse wheel to zoom, and toggle CRT mode from the aircraft card. The mission starts at 5,150 m with the player's B‑17G leading a B‑24J and a second B‑17G, escorted by a P‑51D and a Spitfire F Mk IX.
+Open [index.html](index.html) in your browser to play offline. It includes modeled cockpits for all six aircraft. Drag to rotate aircraft in the hangar, use the mouse wheel to zoom, and toggle CRT mode from the aircraft card. Choose **Cockpit View** to open a fighter canopy or look around inside a bomber flight deck. The mission starts at 5,150 m with the player's B‑17G leading a B‑24J and a second B‑17G, escorted by a P‑51D and a Spitfire F Mk IX.
 
 | Action | Controls |
 |---|---|
@@ -33,7 +33,7 @@ The **PT/EN** button changes the language of the hangar, HUD, mission-end screen
 
 The radar centers on the B‑17 with its nose at the top. The rings show horizontal distance out to 1 km. Each contact's stem rises or falls with its relative altitude. Near formation level, the vertical scale magnifies altitude differences about fourfold. The scale compresses larger differences to fit the display. Diamonds, chevrons, and wing silhouettes distinguish hostiles, friendly fighters, and friendly bombers.
 
-The cameras use a 50° vertical field of view by default, and the aircraft are modeled in meters. The demo gives all six views equal space. In play, the player's station fills the largest view while the other five remain visible in smaller panels. Every station has independent zoom up to 3.5× when a visible contact is near its reticle and within 550 m. Zoom transitions take 300 ms. Hostiles appear orange at distance and turn red as they approach. Friendly silhouettes are blue at distance.
+The cameras use a 50° vertical field of view by default, and the aircraft are modeled in meters. The demo gives all six views equal space. In play, the player's station fills the largest view while the other five remain visible in smaller panels. Every station has independent zoom up to 3.5× when a visible contact is near its reticle and within 550 m. Zoom transitions take 300 ms. Hostiles appear orange at distance and turn red as they approach. Escort fighters retain their aircraft paint. Distant friendly bombers have blue silhouettes.
 
 Each station heats up while firing and cools independently, including during transfers. Sustained fire overheats a gun after about 5.3 seconds. It can fire again once the heat falls to 38%, roughly six seconds later. The game includes an English voice alert and falls back to an alarm tone when **VOICE** is off. Each panel shows its station's heat.
 
@@ -150,7 +150,7 @@ Acceleration, braking, descent, stall, roll, bank limits, and intermediate point
 
 AI gunners scan their station's sector and track visible contacts up to 1 km. They favor enemies in range with a clear line of fire and keep watching through a jam or overheat. Their tracking includes a reaction delay, tracking error, and bursts of varying length. [*Position Firing*, U.S. National Archives](https://www.youtube.com/watch?v=mXbCbpPQPVc) · [*Sperry Upper Turrets: Operation and Servicing*, Australian War Memorial](https://www.awm.gov.au/collection/F02315)
 
-Each window labels a visible aircraft by type and shows distance to the nearest 50 m and relative altitude (↑, ↓, or ↔). Enemies appear amber and friendlies blue. The cue draws on aircraft recognition featured in period training films. [*Focke-Wulf 190*, Imperial War Museums](https://film.iwmcollections.org.uk/r/856)
+Each window labels a visible aircraft by type and shows distance to the nearest 50 m and relative altitude (↑, ↓, or ↔). The labels use amber for enemies and blue for friendlies. The cue draws on aircraft recognition featured in period training films. [*Focke-Wulf 190*, Imperial War Museums](https://film.iwmcollections.org.uk/r/856)
 
 The top, side, and attitude views plot enemy impacts on the B‑17. The markers flash on impact and remain red for the rest of the mission. Both cloud layers are generated locally in shared world coordinates, so they line up across all views.
 
@@ -159,6 +159,12 @@ Radio dialogue references include the [303rd Bomb Group](https://www.303rdbg.com
 ## Build and test
 
 The [v7 asset pack](B17G_Asset_Pack_v7.zip) includes the original geometry, an offline model viewer, and its own English documentation and validation reports.
+
+The Mustang asset combines FlightGear's P‑51D‑25‑NA exterior and cockpit with the wingtips adapted from a free 3DLabPrint STL. The converted GLB, original STL, FlightGear model sources, attribution and regeneration steps are in [assets/mustang](assets/mustang/README.md).
+
+The Fw 190 A‑8, Bf 109 G‑6, and Spitfire Mk IX use converted FlightGear art in the hangar and in flight. The Bf 109 uses a G‑14 cockpit as an approximation of a late G‑6. The Bf 109 and Spitfire also use propeller blades converted from CC BY 4.0 STLs. [Fighter asset sources, credits, and regeneration steps](assets/fighters/README.md)
+
+The B‑17G and B‑24J use FlightGear flight-deck and propeller geometry fitted to the existing v7 bomber airframes. [Bomber asset sources, credits, and regeneration steps](assets/bombers/README.md)
 
 Run `python3 build.py` to generate the standalone game with no external Python packages. With Playwright and Chromium installed, run `python3 tests/offline_browser.py`. The suite opens the game via `file://` with the network disabled and checks WebGL, cutout geometry, the ammunition belt, collisions, flight profiles, escorts, the demo, and controls. Use `?seed=777` to reproduce randomized mission decisions. Radio calls use Kokoro‑82M's `am_michael` voice and are embedded as 16-bit mono PCM at 12 kHz. [Kokoro‑82M, Apache 2.0](https://huggingface.co/hexgrad/Kokoro-82M)
 

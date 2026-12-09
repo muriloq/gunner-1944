@@ -12,6 +12,13 @@ const CABIN_FINISHES = {
   brass: {map:'metal', values:[.11,.11,.30,.72]}
 };
 
+const HANGAR_FINISHES = {
+  airframeMetal: {map:'aircraft', values:[1.12,.44,.31,.73]},
+  airframePaint: {map:'aircraft', values:[1.03,.36,.58,.13]},
+  fuselageMetal: {map:'aircraft', values:[1.12,.43,.34,.73], cylindrical:true},
+  fuselagePaint: {map:'aircraft', values:[1.03,.34,.58,.13], cylindrical:true}
+};
+
 function finishCabinMesh(mesh,finish) {
   mesh.material.finish=finish;
   return mesh;
@@ -54,6 +61,7 @@ function cabinSurfacePixels(type,size) {
       const i=y*size+x, fine=random(x,y), broad=noise(x,y,5), grain=noise(x,y,57,8);
       let height, tone, roughness;
       switch (type) {
+        case 'aircraft':
         case 'skin':
         case 'metal': {
           const scuff=Math.max(0,(grain-.67)*2.3)*noise(x,y,11);
@@ -69,6 +77,18 @@ function cabinSurfacePixels(type,size) {
             height+=.55*rivet-.31*seam;
             tone+=.21*rivet-.15*seam;
             roughness+=.21*seam;
+          }
+          if (type==='aircraft') {
+            const u=(x+.5)/size, v=(y+.5)/size;
+            const edgeU=Math.min(u,1-u), edgeV=Math.min(v,1-v);
+            const joint=Math.max(0,1-Math.min(edgeU,edgeV)/.007);
+            const along=(value,count)=>Math.abs((value*count)%1-.5)/count;
+            const rivetU=Math.hypot(edgeU-.016,along(v,16));
+            const rivetV=Math.hypot(edgeV-.016,along(u,16));
+            const rivet=square(Math.max(0,1-Math.min(rivetU,rivetV)/.009));
+            height+=.47*rivet-.34*joint;
+            tone+=.16*rivet-.16*joint+.054*(noise(x,y,2)-.5);
+            roughness+=.14*joint-.12*rivet;
           }
           break;
         }

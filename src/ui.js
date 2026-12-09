@@ -2,7 +2,7 @@ const UI = {
   'pt-BR': {
     subtitle:'B-17G FLYING FORTRESS · ARTILHARIA DEFENSIVA',
     controls:'CLIQUE OU TOQUE EM UM PAINEL OU USE 1–6 PARA ASSUMIR O POSTO · MOUSE / WASD / TOQUE / ANALÓGICO ESQUERDO PARA MIRAR · CLIQUE / ESPAÇO / LT / RT PARA ATIRAR · Q PARA TRANSFERIR · A/B/X/Y/RB/LB SELECIONAM POSTO · L3 MAIS PRÓXIMO · R3 MAIS INIMIGOS · ESC LIBERA O MOUSE · H PARA O HANGAR · A PARA A DEMO NO HANGAR',
-    role:'FUNÇÃO',span:'ENVERGADURA',speed:'VEL. MÁXIMA',weapons:'ARMAMENTO',mesh:'MALHA 3D',
+    role:'FUNÇÃO',span:'ENVERGADURA',speed:'VEL. MÁXIMA',weapons:'ARMAMENTO',mesh:'MALHA 3D',cockpitView:'VISTA DO COCKPIT',
     demoButton:'DEMO IA [A]',demo:'DEMO IA',start:'▶ INICIAR COMBATE',missionOver:'MISSÃO ENCERRADA',
     hangar:'HANGAR 3D',retry:'VOAR NOVAMENTE',switchPost:'⇄ TROCAR POSTO [Q]',fire:'🔥 FOGO .50 CAL',
     voice:'VOZ',on:'LIG.',off:'DESL.',voiceTitle:'Voz do rádio em inglês',triangles:'TRIÂNGULOS',propellers:'HÉLICES',
@@ -20,7 +20,7 @@ const UI = {
   en: {
     subtitle:'B-17G FLYING FORTRESS · DEFENSIVE GUNNERY',
     controls:'CLICK OR TAP A PANEL OR PRESS 1–6 TO TAKE OVER · MOUSE / WASD / TOUCH / LEFT STICK TO AIM · CLICK / SPACE / LT / RT TO FIRE · Q TO TRANSFER · A/B/X/Y/RB/LB SELECT STATIONS · L3 CLOSEST ENEMY · R3 MOST ENEMIES · ESC RELEASES MOUSE · H FOR HANGAR · A FOR DEMO IN HANGAR',
-    role:'ROLE',span:'WINGSPAN',speed:'TOP SPEED',weapons:'ARMAMENT',mesh:'3D MESH',
+    role:'ROLE',span:'WINGSPAN',speed:'TOP SPEED',weapons:'ARMAMENT',mesh:'3D MESH',cockpitView:'COCKPIT VIEW',
     demoButton:'AI DEMO [A]',demo:'AI DEMO',start:'▶ START COMBAT',missionOver:'MISSION OVER',
     hangar:'3D HANGAR',retry:'FLY AGAIN',switchPost:'⇄ SWITCH STATION [Q]',fire:'🔥 FIRE .50 CAL',
     voice:'VOICE',on:'ON',off:'OFF',voiceTitle:'English radio voice',triangles:'TRIANGLES',propellers:'PROPELLERS',
@@ -48,7 +48,7 @@ const PORTUGUESE_WARNINGS = {
 
 const PORTUGUESE_AIRCRAFT = {
   FW190:['CAÇA INTERCEPTADOR LUFTWAFFE',
-    'Motor radial BMW 801 blindado, nariz curto com anel amarelo de frente ocidental e ataque frontal/lateral em alta velocidade contra formações de B-17.',
+    'Motor radial BMW 801 blindado, capô curto e ataques frontais e laterais em alta velocidade contra formações de B-17.',
     'Normaljäger A-8 de 13/11/1943 · 178,9 m/s a 6.300 m · peso/potência do resumo não declarados'],
   BF109:['CAÇA DE ESCOLTA / INTERCEPTAÇÃO',
     'Fuselagem estreita com motor invertido Daimler-Benz DB 605, tomada de ar lateral do supercompressor e mergulhos rápidos nos flancos do bombardeiro.',

@@ -19,9 +19,7 @@ WINDOWS = [(1, .05, 1.25), (-1, -1.15, .05)]
 BOTTOM, TOP = -.20, .66
 LINER = .977
 MODELS = {
-    'FW190': 'FW190_A8_Exterior', 'BF109': 'BF109_G6_Exterior',
-    'P51D': 'P51D_Exterior', 'SPITFIRE': 'Spitfire_MkIX_Exterior',
-    'B17G': 'B17G_Exterior', 'B24J': 'B24J_Exterior',
+    'B17G': 'B17G_Exterior',
     'CABIN': 'B17G_Interior_Blockout',
 }
 
@@ -349,6 +347,13 @@ def main():
         models = {key: base64.b64encode(package.read(f'models/{stem}.glb')).decode()
                   for key, stem in MODELS.items()}
         cabin = geometry(package.read('originals/B17G.obj'), package.read('models/B17G_Exterior.glb'))
+    models['P51D'] = base64.b64encode((ROOT / 'assets/mustang/p51d.glb').read_bytes()).decode()
+    for key in ('FW190', 'BF109', 'SPITFIRE'):
+        models[key] = base64.b64encode((ROOT / 'assets/fighters' / f'{key.lower()}.glb').read_bytes()).decode()
+    for key in ('B17G', 'B24J'):
+        path = ROOT / 'assets/bombers' / f'{key.lower()}-cockpit.glb'
+        models[f'{key}_COCKPIT'] = base64.b64encode(path.read_bytes()).decode()
+    models['B24J'] = base64.b64encode((ROOT / 'assets/bombers/b24j-exterior.glb').read_bytes()).decode()
     scripts = ['math.js', 'aircraft.js', 'audio.js', 'materials.js', 'renderer.js', 'cabin.js', 'flight-instruments.js', 'mission.js',
                'ui.js', 'instruments.js', 'radar.js', 'game.js']
     declarations = f'const V7_MODELS = {json.dumps(models)};\nconst V7_CABIN = {json.dumps(cabin)};'

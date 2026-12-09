@@ -755,6 +755,7 @@ class WaistCabin {
     this.tailFin = renderer.generated(V7_CABIN.tailFin,[.56,.60,.55]);
     this.tailplanes = renderer.generated(V7_CABIN.tailplanes,[.56,.60,.55]);
     this.outerFuselage = renderer.generated(V7_CABIN.outerFuselage,[.56,.60,.55]);
+    this.outerFuselage.material.cylindrical=true;
     this.ballCollar = surface(V7_CABIN.ballCollar,[.35,.39,.35],'primer');
     this.dorsalCollar = surface(V7_CABIN.dorsalCollar,[.35,.39,.35],'primer');
     this.details = createCabinDetails(renderer);
@@ -1005,6 +1006,8 @@ class WaistCabin {
 
   showInterior(name) {
     return name !== 'Interior_lining' && name !== 'Interior_ribs' &&
+      name !== 'Pilot_seat' && name !== 'Copilot_seat' &&
+      name !== 'Cockpit_instrument_panel' && name !== 'Cockpit_center_console' &&
       name !== 'Interior_longitudinal_stringers' && name !== 'Waist_floor' && name !== 'Tail_gunner_seat' &&
       name !== 'BallTurret_access_ring' && name !== 'Tail_floor' &&
       !/^Tail_(left|right)_(barrel|yoke)$/.test(name) &&
@@ -1144,6 +1147,7 @@ class WaistCabin {
   draw(root, state, time) {
     const r = this.renderer, native = multiply(root,B17_ROOT), nodes=this.interior.doc.nodes;
     r.queueModel(this.exterior,native,time,{filter:name => this.showExterior(name),paint:5});
+    r.queueModel(this.exterior.flightDeck,native,null,{filter:name=>name==='Cockpit'});
     r.queue(this.shell,native,5);
     r.queue(this.liner,native);
     r.queue(this.frames,native);

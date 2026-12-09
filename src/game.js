@@ -43,6 +43,7 @@ const keepExternalPart = name => name!=='Exterior_fuselage' && name!=='Exterior_
   name!=='Exterior_tail_glass' && !name.startsWith('Exterior_tailplane_') && !/^ExteriorGun_(Chin|Tail)_/.test(name) &&
   !/^ExteriorGun_Waist_(port|starboard)_ammo_box$/.test(name) &&
   !exteriorSperryPart(name);
+const flightDeckEquipment = name => name==='Cockpit';
 
 class Game {
   constructor() {
@@ -69,6 +70,7 @@ class Game {
     this.state='hangar';
     this.key='FW190';
     this.orbit=[-.72,.29,1];
+    this.cockpitOrbit=null;
     this.crt=false;
     this.keys=new Set();
     this.padButtons=[];
@@ -102,6 +104,12 @@ class Game {
     $('btn-demo').onclick=()=>this.start(true,true);
     $('btn-go-retry').onclick=()=>this.start(false,true);
     $('btn-go-hangar').onclick=()=>this.hangar();
+    $('btn-cockpit-view').onclick=()=>{
+      const {cockpit}=this.renderer.model(this.key);
+      if (!cockpit) return;
+      this.cockpitOrbit=this.cockpitOrbit ? null : [...(cockpit.orbit ?? [2.85,1.13,.95])];
+      this.updateAircraftCard();
+    };
     $('language-control').onclick=()=>{
       this.language=this.language==='en'?'pt-BR':'en';
       try {
@@ -191,8 +199,13 @@ class Game {
         const dx=e.clientX-this.drag.x, dy=e.clientY-this.drag.y;
         Object.assign(this.drag,{x:e.clientX,y:e.clientY});
         if (this.state==='hangar') {
-          this.orbit[0]-=dx*.009;
-          this.orbit[1]=clamp(this.orbit[1]+dy*.008,-1.25,1.25);
+          const orbit=this.cockpitOrbit ?? this.orbit;
+          orbit[0]-=dx*.009;
+          orbit[1]=clamp(orbit[1]+dy*.008,-1.25,1.25);
+          if (this.cockpitOrbit && this.renderer.model(this.key).flightDeck) {
+            orbit[0]=Math.atan2(Math.sin(orbit[0]),Math.cos(orbit[0]));
+            orbit[1]=clamp(orbit[1],-.85,.55);
+          }
         } else this.bumpAim(dx*.005,-dy*.005);
         return;
       }
@@ -215,7 +228,8 @@ class Game {
     this.canvas.addEventListener('wheel',e=>{
       if (this.state==='hangar') {
         e.preventDefault();
-        this.orbit[2]=clamp(this.orbit[2]*Math.exp(e.deltaY*.001),.57,2.3);
+        const orbit=this.cockpitOrbit ?? this.orbit;
+        orbit[2]=clamp(orbit[2]*Math.exp(e.deltaY*.001),.57,2.3);
       } else if (this.changeSightRange(Math.sign(e.deltaY)*50)) e.preventDefault();
     },{passive:false});
     $('touch-switch').onclick=()=>{if(this.state==='play')this.mission.beginCross(this.firingInput());};
@@ -252,12 +266,16 @@ class Game {
 
   select(key) {
     this.key=key; this.orbit[2]=1;
+    this.cockpitOrbit=null;
     this.updateAircraftCard();
   }
 
   updateAircraftCard() {
     const key=this.key, labels=this.labels;
     const spec=AIRCRAFT_SPECS[key], profile=FLIGHT[key], model=this.renderer.model(key);
+    const cockpit=$('btn-cockpit-view');
+    cockpit.hidden=!model.cockpit;
+    cockpit.setAttribute('aria-pressed',Boolean(this.cockpitOrbit));
     const [role,description,reference]=this.language==='pt-BR'?PORTUGUESE_AIRCRAFT[key]:[spec.role,spec.description,profile.reference];
     document.querySelectorAll('.tab-btn').forEach(b=>{
       b.classList.toggle('active',b.dataset.aircraft===key);
@@ -553,14 +571,35 @@ class Game {
     const r=this.renderer;
     if (this.state==='hangar') {
       const asset=r.model(this.key), {center,range}=asset.doc.extras.camera;
-      const target=transform(AIRCRAFT_ROOT,center);
-      const [az,el,zoom]=this.orbit;
-      const eye=V.add(target,V.scale(direction(az,el),range*1.03*zoom));
-      r.begin(eye,V.unit(V.sub(target,eye)),UP,this.crt,this.time,true);
+      const inspect=Boolean(this.cockpitOrbit);
+      const inside=inspect && asset.flightDeck;
+      const target=transform(AIRCRAFT_ROOT,inspect && !inside?asset.cockpit.center:center);
+      const [az,el,zoom]=this.cockpitOrbit ?? this.orbit;
+      const portrait=this.canvas.clientWidth<this.canvas.clientHeight;
+      const eye=inside?transform(AIRCRAFT_ROOT,asset.cockpit.eye):
+        V.add(target,V.scale(direction(az,el),(inspect?(portrait?2.65:1.65):range*1.03)*zoom));
+      let forward=inside?direction(az,el):V.unit(V.sub(target,eye));
+      if (this.canvas.clientWidth>=900) {
+        // Frame the aircraft beside the specification card on wider displays.
+        const right=V.unit(V.cross(UP,forward));
+        forward=V.unit(V.sub(forward,V.scale(right,.19)));
+      } else if (inspect && portrait) {
+        const cameraUp=V.unit(V.cross(forward,V.cross(UP,forward)));
+        forward=V.unit(V.sub(forward,V.scale(cameraUp,.14)));
+      }
+      const viewport=inside?{x:0,y:0,w:this.canvas.clientWidth,h:this.canvas.clientHeight,
+        fov:radians(clamp((portrait?93:74)*zoom,41,105))}:null;
+      r.begin(eye,forward,UP,this.crt,this.time,true,viewport);
+      const fortress=this.key==='B17G';
+      const filter=fortress?(inside?name=>name!=='Exterior_cockpit' && keepExternalPart(name):keepExternalPart):
+        inside?(name,material)=>name!=='Exterior_fuselage' || !material.glass:undefined;
       r.queueModel(asset,AIRCRAFT_ROOT,this.time*5.35,
-        {paint:AIRCRAFT_SPECS[this.key].camoId,filter:this.key==='B17G'?keepExternalPart:undefined});
-      if (this.key==='B17G') this.cabin.drawExternalTurrets(identity());
-      r.draw();
+        {paint:AIRCRAFT_SPECS[this.key].camoId,filter,canopyOpen:inspect});
+      if (asset.flightDeck) {
+        r.queueModel(asset.flightDeck,AIRCRAFT_ROOT,null,{filter:inside?name=>name!=='Bomber_propeller':flightDeckEquipment});
+      }
+      if (fortress) this.cabin.drawExternalTurrets(identity());
+      r.draw(inspect);
       this.ctx.clearRect(0,0,this.hud.width,this.hud.height);
       return;
     }
@@ -571,7 +610,7 @@ class Game {
     const touch=this.state==='play' && matchMedia('(pointer: coarse)').matches;
     const active=this.state==='play'?m.side:null;
     const panels=stationLayout(width,height,touch,active);
-    const contacts=[[m.wingmen,2],[m.escorts,2],[m.enemies,1]].flatMap(([planes,mark])=>
+    const contacts=[[m.wingmen,2],[m.escorts,0],[m.enemies,1]].flatMap(([planes,mark])=>
       planes.filter(plane=>plane.hp>0).map(plane=>({plane,mark,position:V.sub(plane.pos,origin)})));
     for (const panel of panels) {
       panel.camera=this.camera(root,panel.side);
@@ -583,8 +622,13 @@ class Game {
       r.contactMark=mark;
       const airframe=modelMatrix(a,position);
       const matrix=multiply(airframe,AIRCRAFT_ROOT);
-      r.queueModel(r.model(a.key),matrix,this.time*5.35,
-        {paint:AIRCRAFT_SPECS[a.key].camoId,filter:a.key==='B17G'?keepExternalPart:undefined});
+      const asset=r.model(a.key);
+      r.queueModel(asset,matrix,this.time*5.35,
+        {paint:AIRCRAFT_SPECS[a.key].camoId,filter:a.key==='B17G'?keepExternalPart:
+          asset.cockpit && V.length(position)>45?name=>name!=='Cockpit':undefined});
+      if (asset.flightDeck && V.length(position)<45) {
+        r.queueModel(asset.flightDeck,matrix,null,{filter:flightDeckEquipment});
+      }
       if (a.key==='B17G') this.cabin.drawExternalTurrets(airframe);
     }
     r.contactMark=0;

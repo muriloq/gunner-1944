@@ -42,6 +42,73 @@ CORE = r"""() => {
     check(modelAt(0).some((value,i)=>!close(value,modelAt(.18)[i])),'stationary propeller '+g.key);
     g.render();
     check(r.gl.getError()===0,'WebGL failure '+g.key);
+    check(r.opaque.some(item=>HANGAR_FINISHES[item.finish]?.cylindrical) &&
+      r.opaque.some(item=>HANGAR_FINISHES[item.finish]?.map==='aircraft' && !HANGAR_FINISHES[item.finish].cylindrical),
+      'hangar renders cylindrical and planar airframe finishes '+g.key);
+    const cockpitButton=$('btn-cockpit-view');
+    const fighter=['FW190','BF109','P51D','SPITFIRE'].includes(g.key);
+    check(!cockpitButton.hidden,'cockpit inspection is available for '+g.key);
+    if (fighter) {
+      const glazing=asset.items.find(item=>item.name==='Sliding_canopy' && item.mesh.material.glass);
+      check(glazing?.mesh.indices && asset.items.some(item=>item.name==='Cockpit'),
+        'fighter has indexed geometry, separate glazing and cockpit meshes '+g.key);
+      if (g.key==='P51D') check(asset.items.some(item=>item.name==='Exterior_STL_wingtips'),'Mustang STL tips');
+      const closed=[...r.alpha].find(item=>item.mesh===glazing.mesh).matrix;
+      cockpitButton.click();
+      g.render();
+      const open=[...r.alpha].find(item=>item.mesh===glazing.mesh).matrix;
+      check(cockpitButton.getAttribute('aria-pressed')==='true' && open.some((v,i)=>Math.abs(v-closed[i])>.3) &&
+        r.gl.getError()===0,'cockpit inspection opens the canopy and renders offline '+g.key);
+      if (g.key==='BF109') check(Math.abs(open[0]-closed[0])>.7,'Bf 109 canopy hinges to the side');
+      cockpitButton.click();
+    } else {
+      const desk=asset.flightDeck;
+      const panel=desk.items.find(item=>item.name==='Cockpit' && item.mesh.texture && item.mesh.indices);
+      const propeller=desk.items.find(item=>item.name==='Bomber_propeller');
+      check(panel && desk.items.some(item=>item.name==='Flight_deck_glass') &&
+        asset.items.filter(item=>item.mesh===propeller.mesh).length===4,'bomber has a flight deck and four upgraded propellers');
+      if (g.key==='B24J') {
+        const armed=['nose','dorsal','ball','tail','waist'];
+        check(armed.every(station=>asset.items.some(item=>item.name==='Liberator_'+station+'_guns')) &&
+          asset.items.some(item=>item.name==='Liberator_insignia'),
+          'B-24J hangar asset has five detailed gun stations and painted markings');
+        const skin=asset.doc.materials.find(m=>m.name==='painted_airframe' && m.normalTexture);
+        check(skin?.pbrMetallicRoughness.baseColorTexture && desk.doc.materials.some(m=>m.normalTexture) &&
+          (!r.uvNormals || asset.items.some(item=>item.mesh.material.normalMap && item.mesh.texture)),
+          'B-24J airframe and flight-deck materials carry base and normal maps');
+      }
+      cockpitButton.click();
+      g.render();
+      check(r.eye.every((v,i)=>close(v,transform(AIRCRAFT_ROOT,asset.cockpit.eye)[i])) &&
+        r.opaque.some(item=>item.mesh===panel.mesh) && r.gl.getError()===0,
+        'bomber inspection places the camera and gauges inside the flight deck '+g.key);
+      const bulkhead=desk.items.find(item=>item.name==='Flight_deck_aft');
+      g.cockpitOrbit=[Math.PI,-.13,1];
+      g.render();
+      const fuselage=g.key==='B17G'?c.outerFuselage:
+        asset.items.find(item=>item.name==='Exterior_fuselage' && !item.mesh.material.glass).mesh;
+      check(r.opaque.some(item=>item.mesh===fuselage) && r.opaque.some(item=>item.mesh===bulkhead.mesh),
+        'the rear cockpit view retains both the airframe skin and aft compartment '+g.key);
+      const pixel=()=>{
+        const rgba=new Uint8Array(4);
+        r.gl.readPixels(g.canvas.width>>1,g.canvas.height>>1,1,1,r.gl.RGBA,r.gl.UNSIGNED_BYTE,rgba);
+        return Array.from(rgba);
+      };
+      const before=pixel();
+      const probe=shape(r,[1,0,1,1],geo=>geo.quad([-2,-2,0],[2,-2,0],[2,2,0],[-2,2,0]));
+      const draw=r.draw;
+      r.draw=function(...args) {
+        this.queue(probe,trs({translation:[0,this.eye[1],this.eye[2]-3]}));
+        draw.apply(this,args);
+      };
+      try {
+        g.render();
+        check(pixel().every((v,i)=>Math.abs(v-before[i])<=1),'aft walls occlude geometry behind the cockpit '+g.key);
+      } finally {
+        r.draw=draw;
+      }
+      cockpitButton.click();
+    }
     models.push([g.key,asset.rotors.length]);
   }
   check(models.map(m=>m[1]).join(',')==='1,1,1,1,4,4','rotor counts');
@@ -190,10 +257,10 @@ CORE = r"""() => {
     return pixel;
   };
   const nearRed=contactPixel(50,1), red=contactPixel(280,1);
-  const orangeContact=contactPixel(1200,1), friendly=contactPixel(420,2);
+  const orangeContact=contactPixel(1200,1), bomberContact=contactPixel(420,2), natural=contactPixel(420,0);
   check(nearRed[0]>140 && nearRed[0]>4*nearRed[1] && red[0]>240 && red[1]<65 &&
-    orangeContact[0]>240 && orangeContact[1]>130 && friendly[2]>240 && friendly[0]<65,
-    'enemy aircraft stay red or orange at every distance, and distant allies stay blue');
+    orangeContact[0]>240 && orangeContact[1]>130 && bomberContact[2]>240 && bomberContact[0]<65 && natural[2]<200,
+    'enemy airframes stay orange or red, bomber tint is blue, and unmarked meshes keep their material');
 
   const reports=[];
   const contacts=new Mission(c,{...sounds,radioCall(text,options){reports.push({text,...options});}},777);
@@ -299,6 +366,16 @@ CORE = r"""() => {
     return r.opaque.filter(item=>item.mesh===c.emptyCase);
   };
   check(!deck().length,'idle gun has no rendered cases');
+  const mustang=r.model('P51D');
+  check(r.opaque.some(item=>item.contactMark===0 && item.paint===3 &&
+    mustang.items.some(node=>node.name==='Exterior_STL_wingtips' && node.mesh===item.mesh)),
+    'the Mustang escort uses its own paint in combat');
+  for (const [key, team] of [['SPITFIRE',0],['FW190',1],['BF109',1],['B24J',2]]) {
+    const model=r.model(key);
+    check(r.opaque.some(item=>item.contactMark===team &&
+      model.items.some(node=>node.name==='Exterior_fuselage' && node.mesh===item.mesh)),
+      'the upgraded airframe is queued in combat '+key);
+  }
   brass.trigger(true);
   const shell=station.cases[0], ejectPos=shell.pos, ejectAngle=shell.angle;
   check(beltPhase(station)===0 && deck().length===1,'first shot starts feed travel and renders one case');
@@ -1456,10 +1533,19 @@ def main():
         assert alarm == [True,False]*10, 'All embedded radio types must work offline and follow VOZ'
         print('Enemy bearings, escorts, kills, losses and alarms rendered through the radio filter offline')
         assert not errors and not requests, (errors, requests)
+        context.close()
         mobile = browser.new_page(offline=True, has_touch=True, is_mobile=True, device_scale_factor=2,
                                   viewport={'width': 390, 'height': 844})
         mobile.add_init_script('window.requestAnimationFrame = () => 0')
         mobile.goto(GAME)
+        for key in ('FW190', 'BF109', 'SPITFIRE', 'B17G', 'B24J'):
+            mobile.tap(f'[data-aircraft="{key}"]')
+            mobile.tap('#btn-cockpit-view')
+            assert mobile.evaluate("""() => {
+              positionFiring.render();
+              return $('btn-cockpit-view').getAttribute('aria-pressed')==='true' &&
+                     positionFiring.renderer.gl.getError()===0;
+            }"""), f'Offline cockpit inspection should work by touch for {key}'
         mobile.tap('#btn-start')
         assert mobile.evaluate("""() => {
           const g=positionFiring;
