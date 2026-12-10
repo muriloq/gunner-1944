@@ -8,7 +8,7 @@ Open [index.html](index.html) in your browser to play offline. It includes model
 
 In combat, the view automatically focuses on a station that can engage a nearby enemy. The reticle tracks a visible contact before it is within firing range. Timing starts when the crew AI finds a clear line within range. The turret uses the crew AI to track the contact and leads it using both aircraft's motion, gravity, and projectile drag. When several stations can engage the same contact, the current view has priority to reduce switching.
 
-The luminous outer ring contracts from green through yellow to red around the ballistic aim point. A thin line connects the aim point to the aircraft when the lead is visible. The prediction follows the fighter's current turn and climb and uses the projectile's drag and gravity simulation. **TAP NOW** appears in the last 120 ms before the beat. A fresh press in that interval queues a burst for the beat. The circles meet in a white flash when the first rounds leave the gun. A tap gives a two-second burst. Holding the trigger extends the burst until release. A missed beat restarts the ring at its distance-based radius. An early press sends a short volley wide and locks the trigger for one second.
+The luminous outer ring contracts from green through yellow to red around the ballistic aim point. A thin line connects the aim point to the aircraft when the lead is visible. The prediction follows the fighter's current turn and climb and uses the projectile's drag and gravity simulation. **TAP NOW** appears in the last 90 ms before the beat in the campaign. The tutorial and demo use a 120 ms cue. A fresh press in that interval queues a burst for the beat. The circles meet in a white flash when the first rounds leave the gun. A tap gives a two-second burst. Holding the trigger extends the burst until release. A missed beat restarts the ring at its distance-based radius. An early press sends a short volley wide and locks the trigger for one second.
 
 Ending a burst starts a cooldown of 0.40 s plus 0.60 s × the weapon's heat fraction, shared across player-operated posts. Ammunition limits, jams, overheating, and firing-arc locks can interrupt a burst. The demo and other crew positions continue to fire automatically.
 
@@ -19,7 +19,7 @@ on each fixed simulation step:
     track contacts with the crew AI and choose a station with a clear line
     compute the active turret's lead from the target and muzzle velocities
     while the weapon is ready, contract the outer ring toward the beat
-    accept one new trigger press in the final 120 ms before the beat
+    accept one new trigger press in the final 90 ms before the beat in the campaign
     when the beat arrives:
         if a press is queued:
             align the gun to the current lead and start the burst
@@ -142,6 +142,8 @@ Each nonlethal hit from a gunner or escort earns 25 points, and each confirmed k
 Hit captions and kill calls follow the original shooter, including rounds that land after the player switches stations. Player kills can trigger “You got him!” Crew and escort kills use neutral radio calls.
 
 ## Campaign stages
+
+Campaign waves can overlap after 20 seconds, and enemy rounds that hit the player's airframe deal five points of hull damage.
 
 The [bombing references](docs/bombing.md) document the crew calls, the loads used by each bomber, and the wartime photos shown during release.
 

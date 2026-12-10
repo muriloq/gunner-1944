@@ -505,6 +505,16 @@ CORE = r"""() => {
     '24 hull hits leave 4 integrity and cause no direct turret damage');
   enemyStrike(hitBudget,[20,.12,4.1],[0,.12,4.1]);
   check(hitBudget.integrity===0 && hitBudget.telemetry.enemyHits===25,'the 25th enemy impact ends the mission');
+  const harderMission=new Mission(c,sounds,777,CAMPAIGN_RULES);
+  check(harderMission.nextWave===20,'the campaign schedules reinforcements after 20 seconds');
+  harderMission.time=20;
+  harderMission.updateFlight(STEP);
+  check(harderMission.wave===2 && harderMission.groups.some(group=>group.members[0].spawnWave===1),
+    'reinforcements arrive while aircraft from the previous wave remain');
+  for (let i=0;i<19;i++) enemyStrike(harderMission,[20,.12,4.1],[0,.12,4.1]);
+  check(harderMission.integrity===5,'19 campaign hull hits leave five integrity');
+  enemyStrike(harderMission,[20,.12,4.1],[0,.12,4.1]);
+  check(harderMission.integrity===0,'the 20th enemy impact ends a campaign mission');
 
   for (const side of GUN_POSTS) {
     const damaged=new Mission(c,sounds,777);
@@ -1074,7 +1084,8 @@ CORE = r"""() => {
   check(demoSight.demoMissShown && demoSight.telemetry.playerHits>0,'the focused demo demonstrates a miss and then lands a timed burst');
 
   const bombingCalls=[];
-  const campaign=new Mission(c,{...sounds,radioCall(en,{clips}) { bombingCalls.push({en,clips}); }},777);
+  const campaign=new Mission(c,{...sounds,radioCall(en,{clips}) { bombingCalls.push({en,clips}); }},777,CAMPAIGN_RULES);
+  campaign.rhythm=new RhythmFire(CAMPAIGN_RULES.tapWindow);
   campaign.integrity=44;
   campaign.wingmen[0].hp=0;
   campaign.escorts[0].hp=0;
@@ -1112,6 +1123,8 @@ CORE = r"""() => {
     'stage two restarts the wave pattern with reinforcements and never applies the award twice');
   check(campaign.score===200 && campaign.guns[-1].ammo===600 && turretDisabled(campaign.guns[1]),
     'total score and turret damage carry over while ammunition is replenished');
+  check(campaign.rhythm.tapWindow===.09 && close(campaign.nextWave-campaign.time,20),
+    'new stages keep campaign difficulty');
   g.start(true);
   const demoCampaign=g.mission;
   demoCampaign.wave=10;
@@ -1549,7 +1562,8 @@ CONTROLS = r"""() => {
   check(g.state==='play' && g.mission.score===0 && g.mission.ammo===600,'tutorial leads into a clean mission');
   g.start(false);
   const m=g.mission;
-  check(m.rhythm instanceof RhythmFire,'combat starts in rhythm mode');
+  check(m.rhythm instanceof RhythmFire && m.rhythm.tapWindow===.09 && m.nextWave===20,
+    'combat starts with campaign timing and reinforcements');
   m.rhythm=null; // Exercise the physical input bindings independently of the beat.
   m.groups=[]; m.nextWave=1000;
   const first=stationLayout(innerWidth,innerHeight,false,m.side)[0];
@@ -1887,13 +1901,13 @@ def main():
           contact.hp=999; contact.spawnWave=1;
           m.groups=[{members:[contact]}]; m.updateFlight=()=>{}; m.jamRandom=()=>1;
           for(const side of GUN_POSTS) if(side!==m.side) m.guns[side].ammo=0;
-          for(let i=0;i<360 && m.rhythm.remaining>.10;i++) m.tick(STEP,false,false);
-          if(m.rhythm.remaining>.12) throw Error('no touch firing cue');
+          for(let i=0;i<360 && !m.rhythm.cue;i++) m.tick(STEP,false,false);
+          if(!m.rhythm.cue) throw Error('no touch firing cue');
         }""")
         mobile.tap('#glCanvas',position={'x':195,'y':280})
         assert mobile.evaluate('positionFiring.touchTap')
         mobile.evaluate('positionFiring.frame(positionFiring.last+125)')
-        assert mobile.evaluate('positionFiring.mission.ammo < 600')
+        assert mobile.evaluate('positionFiring.mission.ammo < 600 && positionFiring.mission.rhythm.bursting')
         print('Mobile automatic aim, touch fire and crossing')
         browser.close()
 

@@ -353,8 +353,9 @@ class Game {
     this.state=demo?'demo':gesture?'tutorial':'play';
     if (this.state==='tutorial') this.mission=new GunneryTutorial(this.cabin,this.sound);
     else {
-      this.mission=new Mission(this.cabin,this.sound,Number(URL_OPTIONS.get('seed') || (Date.now()>>>0)));
-      this.mission.rhythm=new RhythmFire();
+      const rules=demo?DEMO_RULES:CAMPAIGN_RULES;
+      this.mission=new Mission(this.cabin,this.sound,Number(URL_OPTIONS.get('seed') || (Date.now()>>>0)),rules);
+      this.mission.rhythm=new RhythmFire(rules.tapWindow);
     }
     this.accumulator=0;
     $('title-screen').style.display='none';
@@ -956,7 +957,7 @@ class Game {
     }
     if (rhythm && !disabled && !m.cross) {
       const shot=rhythm.shotSide===side;
-      const cue=!shot && !rhythm.bursting && rhythm.remaining<=.12;
+      const cue=!shot && !rhythm.bursting && rhythm.cue;
       const marker=shot?rhythm.shotMarker:rhythm.marker;
       const onPanel=point=>{
         const p=point && project(matrix,V.sub(point,m.player.pos));
@@ -1107,7 +1108,7 @@ class Game {
     if (selected && this.state!=='play' && m.rhythm) {
       const rhythm=m.rhythm;
       const lesson=m.lesson || (m.time-m.lastKillAt<1.2?'lessonKill':m.time<rhythm.earlyUntil?'lessonEarly':rhythm.bursting?'lessonFire':
-        rhythm.cooling?'lessonRecover':rhythm.remaining<=.12?'lessonCue':
+        rhythm.cooling?'lessonRecover':rhythm.cue?'lessonCue':
           Number.isFinite(rhythm.remaining)?'lessonTrack':rhythm.marker?'lessonApproach':'lessonScan');
       this.drawLesson(w,h,l[lesson]);
     }

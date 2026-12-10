@@ -31,7 +31,8 @@ const FORTRESS_CALLSIGNS = [
 ];
 const LIBERATOR_CALLSIGNS = [['war','War Goddess'],['ronnie','Ronnie']];
 const BOMB_LOADS = {B17G:12,B24J:8}; // Documented examples of 500 lb loads, not capacity limits.
-const ENEMY_IMPACT_DAMAGE = 4;
+const DEMO_RULES = Object.freeze({waveInterval:25,enemyImpact:4,tapWindow:.12});
+const CAMPAIGN_RULES = Object.freeze({waveInterval:20,enemyImpact:5,tapWindow:.09});
 const TRACER_AFTERGLOW = .14;
 const DRAG_AT_SEA_LEVEL = .00105;
 const DEFENSIVE_RANGE = 550;
@@ -262,7 +263,8 @@ function contactBearing(clock,mode) {
 }
 
 class RhythmFire {
-  constructor() {
+  constructor(tapWindow=DEMO_RULES.tapWindow) {
+    this.tapWindow=tapWindow;
     this.held=false;
     this.readyAt=0;
     this.earlyUntil=0;
@@ -286,6 +288,8 @@ class RhythmFire {
   }
 
   get bursting() { return this.burstUntil>0; }
+
+  get cue() { return this.remaining<=this.tapWindow; }
 
   advance(dt,time,side,aim,gun,wantsFire,automatic=false) {
     this.threat=aim?.threat ?? null;
@@ -321,10 +325,8 @@ class RhythmFire {
     this.remaining=paused?Infinity:(1-this.progress)*duration;
     this.angles=aim.angles;
     this.marker=aim.marker;
-    this.offBeat=pressed && !paused && this.remaining>.12;
-    if (pressed || automatic) {
-      if (this.remaining<=.12) this.queued=true;
-    }
+    this.offBeat=pressed && !paused && !this.cue;
+    if ((pressed || automatic) && this.cue) this.queued=true;
     this.overlap=this.progress===1 && this.queued;
     if (this.progress===1 && !this.overlap) {
       this.progress=0;
@@ -357,8 +359,9 @@ class RhythmFire {
 }
 
 class Mission {
-  constructor(cabin,sound,seed) {
+  constructor(cabin,sound,seed,rules=DEMO_RULES) {
     this.cabin=cabin; this.sound=sound; this.random=seededRandom(seed);
+    this.rules=rules;
     this.jamRandom=seededRandom(seed ^ 0x6a09e667);
     this.time=0; this.wave=0; this.stage=1; this.nextWave=0; this.kills=0; this.escortKills=0;
     this.stageBonus=0; this.priorWingLosses=0; this.priorEscortLosses=0;
@@ -448,7 +451,7 @@ class Mission {
     this.tracerRemnants=[];
     this.radio=[];
     this.evasion.order=null;
-    this.rhythm=this.rhythm?new RhythmFire():null;
+    this.rhythm=this.rhythm?new RhythmFire(this.rules.tapWindow):null;
     this.sound.endRadio?.();
   }
 
@@ -571,7 +574,7 @@ class Mission {
       this.groups.push(g);
       this.contact(g.members);
     }
-    this.nextWave=this.time+25;
+    this.nextWave=this.time+this.rules.waveInterval;
   }
 
   pickBomber(from,tactic,side,group) {
@@ -1083,7 +1086,7 @@ class Mission {
       if (b.tracer) this.tracerRemnants.push({...b,pos:hitPoint,ended:this.time});
       this.effects.push({pos:hitPoint,age:0,color:b.team==='enemy'?1:0,large:false});
       if (ownHit) {
-        this.damageStructure(b.team==='enemy'?ENEMY_IMPACT_DAMAGE:3,ownHit,b.team,localImpact);
+        this.damageStructure(b.team==='enemy'?this.rules.enemyImpact:3,ownHit,b.team,localImpact);
       } else if (target.hp>0) {
         if (b.team==='player') this.telemetry.playerHits++;
         if (b.team==='enemy') {
@@ -1345,7 +1348,7 @@ class GunneryTutorial extends Mission {
     if (!this.target.hp) return 'lessonKill';
     if (this.rhythm.bursting) return 'lessonFire';
     if (this.time<this.rhythm.earlyUntil) return 'lessonEarly';
-    if (this.rhythm.remaining<=.12) return 'lessonCue';
+    if (this.rhythm.cue) return 'lessonCue';
     return this.triedEarly?'lessonRecover':this.rhythm.progress>0?'lessonTrack':'lessonApproach';
   }
 
@@ -1359,7 +1362,7 @@ class GunneryTutorial extends Mission {
   tick(dt) {
     const early=!this.triedEarly && this.rhythm.progress>=.30;
     if (early) this.triedEarly=true;
-    const onBeat=this.triedEarly && !this.rhythm.bursting && this.rhythm.remaining<=.12;
+    const onBeat=this.triedEarly && !this.rhythm.bursting && this.rhythm.cue;
     const alive=this.target.hp>0;
     super.tick(dt,early || onBeat,true);
     if (alive && !this.target.hp) this.doneAt=this.time+1.65;
