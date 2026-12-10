@@ -2,21 +2,13 @@
 
 Open [index.html](index.html) in your browser to play offline. It includes modeled cockpits for all six aircraft. Drag to rotate aircraft in the hangar, use the mouse wheel to zoom, and toggle CRT mode from the aircraft card. Choose **Cockpit View** to open a fighter canopy or look around inside a bomber flight deck. The mission starts at 5,150 m with the player's B‑17G leading a B‑24J and a second B‑17G, escorted by a P‑51D and a Spitfire F Mk IX.
 
-| Action | Controls |
-|---|---|
-| Aim | Automatic target tracking and station selection |
-| Start a burst on the beat | Press Space when the outer ring turns red. Mouse, touch fire, LT and RT also work. Hold to continue past two seconds |
-| Change stations | Click or tap a station panel, press 1–6, or use the gamepad shortcuts below. Press Q or the on-screen switch button to cycle |
-| Select by threat | Click the left stick (L3) for the closest enemy, or the right stick (R3) for the most enemies visible to a usable station |
-| Adjust the Sperry sight range | Mouse wheel or the `[` and `]` keys |
-| Run the AI demo | Press A in the hangar or on the mission-end screen, use the hangar button, or leave the hangar idle for 20 seconds |
-| Return to the hangar | Press H or use the button on the mission-end screen |
+**When the sight turns red, press Space or tap the screen to fire.**
 
 ### Rhythm gunnery
 
-In combat, the view automatically focuses on a station that can engage a nearby enemy. The turret uses the crew AI to track the contact and leads it using both aircraft's motion, gravity, and projectile drag. When several stations can engage the same contact, the current view has priority to reduce switching.
+In combat, the view automatically focuses on a station that can engage a nearby enemy. The reticle tracks a visible contact before it is within firing range. Timing starts when the crew AI finds a clear line within range. The turret uses the crew AI to track the contact and leads it using both aircraft's motion, gravity, and projectile drag. When several stations can engage the same contact, the current view has priority to reduce switching.
 
-The luminous outer ring contracts from green through yellow to red around the ballistic aim point. A thin line connects the aim point to the aircraft when the lead is visible. The prediction follows the fighter's current turn and climb and uses the projectile's drag and gravity simulation. **TAP NOW** appears in the last 120 ms before the beat. A fresh press in that interval queues a burst for the beat. The circles meet in a white flash when the first rounds leave the gun. A tap gives a two-second burst. Holding the trigger extends the burst until release. A missed beat restarts the ring at its distance-based radius.
+The luminous outer ring contracts from green through yellow to red around the ballistic aim point. A thin line connects the aim point to the aircraft when the lead is visible. The prediction follows the fighter's current turn and climb and uses the projectile's drag and gravity simulation. **TAP NOW** appears in the last 120 ms before the beat. A fresh press in that interval queues a burst for the beat. The circles meet in a white flash when the first rounds leave the gun. A tap gives a two-second burst. Holding the trigger extends the burst until release. A missed beat restarts the ring at its distance-based radius. An early press sends a short volley wide and locks the trigger for one second.
 
 Ending a burst starts a cooldown of 0.40 s plus 0.60 s × the weapon's heat fraction, shared across player-operated posts. Ammunition limits, jams, overheating, and firing-arc locks can interrupt a burst. The demo and other crew positions continue to fire automatically.
 
@@ -37,20 +29,9 @@ on each fixed simulation step:
     after two seconds, stop on release and start cooldown
 ```
 
-### Gamepad station shortcuts
+The single-window tutorial follows an approaching fighter. It shows an early miss, the one-second penalty, and a timed burst that downs the fighter before the mission starts. Press Enter, tap the view, or press a gamepad button to skip. The AI demo uses the same highlighted reticle in its largest view and explains each timing state on screen.
 
-Press any gamepad button to leave the demo and return to the hangar. Press any gamepad button again in the hangar to start a mission.
-
-| Gamepad | Keyboard | Station |
-|---|---|---|
-| A | 1 | Starboard waist |
-| B | 2 | Bendix chin |
-| X | 3 | Port waist |
-| Y | 4 | Upper Sperry |
-| RB | 5 | Cheyenne tail |
-| LB | 6 | Sperry ball |
-
-The panels show gamepad shortcuts when a controller is connected. L3 selects the station that can see the nearest enemy. R3 selects the station that can see the most enemies, with ties going to the station with the closest contact. Both consider visible enemies within 1 km and skip stations that are disabled or out of ammunition.
+The reticle's triangles slide toward twelve and six as the tracked enemy nears a shot at the B-17 or an ally. The estimate accounts for its aim, distance, closing speed, and gun cooldown. The main view holds a station that has a target in firing range. With no reachable target, it waits at least two seconds after the last station change before automatically prioritizing a reachable threat.
 
 At the waist stations, the gunner can look along the fuselage between the 20° traverse stop and the 58° transfer threshold. The lower stop limits depression to 13° to keep the barrel above the sill. The game checks barrel clearance before each shot. A round that clears the window can still hit the aircraft. The window cutouts run from **Z = +0.05 to +1.25 m on starboard** and **−1.15 to +0.05 m on port**. Both GLBs share the origin used by the asset pack. The cabin datum is **game Z = 3.80 m − GLB Z**, with +Z pointing toward the nose.
 
@@ -58,7 +39,7 @@ The **PT/EN** button changes the language of the hangar, HUD, mission-end screen
 
 The radar centers on the B‑17 with its nose at the top. The rings show horizontal distance out to 1 km. Each contact's stem rises or falls with its relative altitude. Near formation level, the vertical scale magnifies altitude differences about fourfold. The scale compresses larger differences to fit the display. Diamonds, chevrons, and wing silhouettes distinguish hostiles, friendly fighters, and friendly bombers.
 
-The cameras use a 50° vertical field of view by default, and the aircraft are modeled in meters. The demo gives all six views equal space. In play, the player's station fills the largest view while the other five remain visible in smaller panels. Every station has independent zoom up to 3.5× when a visible contact is near its reticle and within 550 m. Zoom transitions take 300 ms. Hostiles appear orange at distance and turn red as they approach. Escort fighters retain their aircraft paint. Distant friendly bombers have blue silhouettes.
+The cameras use a 50° vertical field of view by default, and the aircraft are modeled in meters. In play and in the demo, the focused station fills the largest view while the other five remain visible in smaller panels. Every station has independent zoom up to 3.5× when a visible contact is near its reticle and within 550 m. Zoom transitions take 300 ms. Fighters retain their aircraft paint. The virtual sight identifies the tracked target, and distant friendly bombers have blue silhouettes.
 
 Each station heats up while firing and cools independently, including during transfers. Sustained fire overheats a gun after about 5.3 seconds. It can fire again once the heat falls to 38%, roughly six seconds later. The game includes an English voice alert and falls back to an alarm tone when **VOICE** is off. Each panel shows its station's heat.
 
@@ -159,6 +140,16 @@ Between 5:16 and 5:21, the film shows a metal sight ring that moves with the Bro
 Each nonlethal hit from a gunner or escort earns 25 points, and each confirmed kill earns 100. Both are multiplied by the wave in which the enemy appeared. A killing shot earns the kill award. Losing a bomber wingman costs 200 points, and losing an escort fighter costs 100. The score can go negative. The HUD updates the total in flight, and the mission report itemizes hits, kills, and losses.
 
 Hit captions and kill calls follow the original shooter, including rounds that land after the player switches stations. Player kills can trigger “You got him!” Crew and escort kills use neutral radio calls.
+
+## Campaign stages
+
+The [bombing references](docs/bombing.md) document the crew calls, the loads used by each bomber, and the wartime photos shown during release.
+
+After every tenth wave, the surviving bombers make a flyby and release their bombs. Each calls in with an aircraft name drawn from wartime records. The B-17 and B-24 names are drawn from the US Air Force museum and bomb group records. The demo returns to the hangar after this first bomb run. [B-17G Shoo Shoo Shoo Baby](https://www.nationalmuseum.af.mil/Upcoming/Photos/igphoto/2000554570/) · [447th Bomb Group roster](https://447bombgroup.org/aircraft/aclist_1.html) · [Nine-O-Nine](https://en.wikipedia.org/wiki/Nine-O-Nine) · [War Goddess](https://www.b24.net/2ndADA-Newsletters/1975-Mar.pdf#page=3) · [Ronnie](https://www.b24.net/2ndADA-Newsletters/2004-Spring.pdf#page=12)
+
+The New Stage window shows the survival bonus and partial repair. Each surviving bomber, including yours, gives **200 points** and **10%** toward the repair rate. Each surviving escort gives **100 points** and **5%** toward the rate. The rate is capped at **50%** and applies to missing hull health. For example, two bombers and one escort earn **500 points** and repair **25% of the damage**, taking a hull at 44% to 58%.
+
+Stages keep the wave number and cumulative score, add one bomber and one escort to a fresh formation, and restart the same ten-wave pattern. Enemy group size is rounded from the original group size multiplied by the new allied formation size divided by five. Ammunition is replenished and turret damage carries over. Continue from the stage window or wait 12 seconds for the next wave.
 
 ## Flight profiles
 

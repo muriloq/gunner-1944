@@ -100,6 +100,12 @@
     display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px;
     border-top: 1px solid rgba(61,255,127,0.35); padding-top: 12px;
   }
+  .rhythm-instructions {
+    flex-basis: 100%;
+    color: #f0fff3;
+    font: 600 clamp(1rem, 2vw, 1.3rem)/1.35 system-ui, sans-serif;
+    text-shadow: 0 1px 3px #07140b;
+  }
   .cta-group { display: flex; flex-wrap: wrap; gap: 10px; }
   .btn-primary {
     background: #3dff7f; color: #031108; border: none; border-radius: 8px;
@@ -117,7 +123,7 @@
   .btn-secondary:hover { background: rgba(61,255,127,0.18); }
 
   /* Game Over Overlay */
-  #gameover-screen {
+  #gameover-screen, #stage-screen {
     position: absolute; inset: 0; z-index: 12;
     display: none; flex-direction: column; align-items: center; justify-content: center;
     background: rgba(3, 8, 5, 0.88); text-align: center; padding: 24px;
@@ -130,6 +136,14 @@
   }
   .go-box h2 { color: #ff7b1c; font-size: 1.6rem; letter-spacing: 2px; margin-bottom: 10px; }
   .go-stats { margin: 16px 0; font-size: 0.92rem; line-height: 1.8; color: #d8ffe5; }
+  .stage-box {
+    max-width: 560px; overflow: auto; max-height: 88vh; text-align: left;
+    border-color: #80deb2; background: #101f19; box-shadow: 0 0 36px #213d32;
+    padding: clamp(16px, 4vw, 28px);
+  }
+  .stage-box h2 { color: #c9ffe4; font-size: clamp(1.25rem, 4vw, 1.8rem); letter-spacing: 0; }
+  #stage-results, #stage-formation { white-space: pre-line; line-height: 1.6; margin-bottom: 18px; }
+  #stage-next { color: #ffbd7c; font-size: 1.15rem; margin-bottom: 8px; }
 
   /* Touch Controls */
   #touch-bar {
@@ -212,9 +226,7 @@
     </div>
 
     <div class="bottom-controls">
-      <div data-ui="controls" style="font-size:0.75rem; color:#9be8b5;">
-        CLICK OR TAP A PANEL OR PRESS 1–6 TO TAKE OVER · MOUSE / WASD / TOUCH / LEFT STICK TO AIM · CLICK / SPACE / LT / RT TO FIRE · Q TO TRANSFER · A/B/X/Y/RB/LB SELECT STATIONS · L3 CLOSEST ENEMY · R3 MOST ENEMIES · ESC RELEASES MOUSE · H FOR HANGAR · A FOR DEMO IN HANGAR
-      </div>
+      <div class="rhythm-instructions" data-ui="rhythmInstructions"></div>
       <div class="cta-group">
         <button class="btn-secondary" id="btn-demo" data-ui="demoButton">AI DEMO [A]</button>
         <button class="btn-primary" id="btn-start" data-ui="start">▶ START COMBAT</button>
@@ -231,6 +243,16 @@
         <button class="btn-secondary" id="btn-go-hangar" data-ui="hangar">3D HANGAR</button>
         <button class="btn-primary" id="btn-go-retry" data-ui="retry">FLY AGAIN</button>
       </div>
+    </div>
+  </div>
+
+  <div id="stage-screen" role="dialog" aria-labelledby="stage-title">
+    <div class="go-box stage-box">
+      <h2 id="stage-title"></h2>
+      <p id="stage-results"></p>
+      <h3 id="stage-next"></h3>
+      <p id="stage-formation"></p>
+      <button class="btn-primary" id="btn-stage-continue" data-ui="stageContinue">CONTINUE</button>
     </div>
   </div>
 

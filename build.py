@@ -354,13 +354,18 @@ def main():
         path = ROOT / 'assets/bombers' / f'{key.lower()}-cockpit.glb'
         models[f'{key}_COCKPIT'] = base64.b64encode(path.read_bytes()).decode()
     models['B24J'] = base64.b64encode((ROOT / 'assets/bombers/b24j-exterior.glb').read_bytes()).decode()
+    models['BOMB_500'] = base64.b64encode((ROOT / 'assets/bomb-run/bomb-500.glb').read_bytes()).decode()
     scripts = ['math.js', 'aircraft.js', 'audio.js', 'materials.js', 'renderer.js', 'cabin.js', 'flight-instruments.js', 'mission.js',
                'ui.js', 'instruments.js', 'radar.js', 'game.js']
     declarations = f'const V7_MODELS = {json.dumps(models)};\nconst V7_CABIN = {json.dumps(cabin)};'
     radio = json.loads((source / 'radio-voices.json').read_text(encoding='utf-8'))
+    radio.update(json.loads((source / 'stage-voices.json').read_text(encoding='utf-8')))
     for kind in ('overheat', 'jam'):
         radio[kind] = base64.b64encode((source / f'{kind}-voice.pcm').read_bytes()).decode()
     declarations += f'\nconst RADIO_VOICES = {json.dumps(radio)};'
+    photos = {key: base64.b64encode((ROOT / 'assets/bomb-run' / name).read_bytes()).decode()
+              for key, name in [('B17G', 'b17-release.jpg'), ('B24J', 'b24-release.jpg')]}
+    declarations += f'\nconst BOMB_RUN_PHOTOS = {json.dumps(photos)};'
     contents = '\n\n'.join((source / name).read_text(encoding='utf-8') for name in scripts)
     page = (source / 'page.html').read_text(encoding='utf-8')
     (ROOT / 'index.html').write_text(

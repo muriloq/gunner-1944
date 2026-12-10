@@ -189,11 +189,7 @@ class V7Renderer {
         float fog = smoothstep(210.0,3400.0,distance);
         c = mix(c,vec3(.46,.60,.67),fog*.83);
         if (crt) c = vec3(.16,1.0,.43)*(dot(c,vec3(.2126,.7152,.0722))*.86);
-        if (contactMark==1) {
-          vec3 hostile=mix(vec3(1.0,.16,.11),vec3(1.0,.62,.20),smoothstep(250.0,700.0,distance));
-          float detail=clamp(lit+sheen,.62,1.0);
-          c=hostile*mix(detail,1.0,smoothstep(130.0,255.0,distance));
-        } else if (contactMark==2) {
+        if (contactMark==2) {
           c=mix(c,vec3(.12,.47,1.0),smoothstep(130.0,255.0,distance));
         }
         gl_FragColor = vec4(c,alpha);

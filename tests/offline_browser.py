@@ -256,11 +256,12 @@ CORE = r"""() => {
     r.gl.readPixels(g.canvas.width>>1,g.canvas.height>>1,1,1,r.gl.RGBA,r.gl.UNSIGNED_BYTE,pixel);
     return pixel;
   };
-  const nearRed=contactPixel(50,1), red=contactPixel(280,1);
-  const orangeContact=contactPixel(1200,1), bomberContact=contactPixel(420,2), natural=contactPixel(420,0);
-  check(nearRed[0]>140 && nearRed[0]>4*nearRed[1] && red[0]>240 && red[1]<65 &&
-    orangeContact[0]>240 && orangeContact[1]>130 && bomberContact[2]>240 && bomberContact[0]<65 && natural[2]<200,
-    'enemy airframes stay orange or red, bomber tint is blue, and unmarked meshes keep their material');
+  for (const range of [50,280,1200]) {
+    const hostile=contactPixel(range,1), natural=contactPixel(range,0);
+    check(hostile.every((channel,i)=>channel===natural[i]),'enemy airframes keep their materials at '+range+' m');
+  }
+  const bomberContact=contactPixel(420,2);
+  check(bomberContact[2]>240 && bomberContact[0]<65,'distant friendly bombers retain their blue tint');
 
   const reports=[];
   const contacts=new Mission(c,{...sounds,radioCall(text,options){reports.push({text,...options});}},777);
@@ -370,7 +371,7 @@ CORE = r"""() => {
   check(r.opaque.some(item=>item.contactMark===0 && item.paint===3 &&
     mustang.items.some(node=>node.name==='Exterior_STL_wingtips' && node.mesh===item.mesh)),
     'the Mustang escort uses its own paint in combat');
-  for (const [key, team] of [['SPITFIRE',0],['FW190',1],['BF109',1],['B24J',2]]) {
+  for (const [key, team] of [['SPITFIRE',0],['FW190',0],['BF109',0],['B24J',2]]) {
     const model=r.model(key);
     check(r.opaque.some(item=>item.contactMark===team &&
       model.items.some(node=>node.name==='Exterior_fuselage' && node.mesh===item.mesh)),
@@ -911,6 +912,39 @@ CORE = r"""() => {
   check(watcher.ai.target?.id===reachable.id && watcher.belt>0,
     'tail AI gives priority to the contact it can engage');
 
+  const threatMission=new Mission(c,sounds,401);
+  const threatened=threatMission.player;
+  const attacker=aircraft('threat-test','BF109',V.add(threatened.pos,[0,0,-480]),0,166);
+  attacker.cooldown=.18;
+  threatMission.pilotShot(attacker,threatened,'enemy',true);
+  const alignedEta=attacker.threat?.eta;
+  check(close(alignedEta,.18) && attacker.threat.target===threatened.id,
+    'an aligned attacker within range shows its actual remaining cooldown');
+  attacker.threat=null;
+  attacker.yaw=.51;
+  threatMission.pilotShot(attacker,threatened,'enemy',true);
+  check(attacker.threat?.eta>alignedEta,'misalignment delays the threat');
+  attacker.threat=null;
+  attacker.yaw=0;
+  attacker.pos=V.add(threatened.pos,[0,0,-610]);
+  const threatenedAlly=aircraft('threatened-wing','B17G',threatened.pos,0,86);
+  threatMission.pilotShot(attacker,threatenedAlly,'enemy',true);
+  check(attacker.threat?.eta>alignedEta && attacker.threat.target===threatenedAlly.id,
+    'closing range delays threats to allied aircraft');
+  const stationaryThreat=(range,eta,eligible=true)=>({range,eligible,marker:{},threat:{eta}});
+  const stationChoices=new Map([
+    [CHIN_POST,stationaryThreat(180,1)],
+    [0,stationaryThreat(460,.25)],
+    [-1,stationaryThreat(600,0,false)]
+  ]);
+  check(threatMission.rhythmStation(stationChoices)===1,'auto focus grants every station a two-second dwell');
+  threatMission.time=2;
+  check(threatMission.rhythmStation(stationChoices)===0,'after the dwell, auto focus chooses the earliest reachable threat');
+  check(threatMission.rhythmStation(new Map([
+    [1,stationaryThreat(320,.18)],
+    [0,stationaryThreat(330,.10)]
+  ]))===1,'auto focus keeps a reachable target despite a more urgent threat elsewhere');
+
   const crewTrial=auto=>{
     const mission=new Mission(c,sounds,222);
     mission.updateFlight=()=>{};
@@ -942,7 +976,10 @@ CORE = r"""() => {
   check(farRadius>nearRadius,'target distance sets the starting radius');
   let beatTime=0;
   const beat=pressed=>rhythm.advance(STEP,beatTime+=STEP,1,farBeat,ready,pressed);
-  check(!beat(true),'early trigger press is rejected');
+  check(beat(true) && rhythm.offBeat && !rhythm.overlap,'an early press schedules a wide shot');
+  rhythm.penalize(beatTime);
+  check(!beat(true) && rhythm.cooling,'an early shot blocks another shot');
+  beatTime=rhythm.readyAt;
   for(let i=0;i<155;i++)
     check(!beat(true) && !rhythm.overlap && rhythm.radius>1,'held trigger misses and the rings stay apart');
   check(rhythm.progress<.2,'a missed beat resets the contraction');
@@ -961,6 +998,10 @@ CORE = r"""() => {
   const rhythmMission=new Mission(c,sounds,122);
   rhythmMission.rhythm=new RhythmFire();
   rhythmMission.jamRandom=()=>1;
+  const rhythmTrigger=rhythmMission.trigger.bind(rhythmMission);
+  rhythmMission.trigger=(fire,side,command,human,triggerInput)=>{
+    if (human) rhythmTrigger(fire,side,command,human,triggerInput);
+  };
   rhythmMission.player.pitch=0;
   for(const side of GUN_POSTS) if(Math.abs(side)!==1) rhythmMission.guns[side].ammo=0;
   const beatTarget=aircraft('rhythm-foe','BF109',V.add(rhythmMission.player.pos,[-360,0,-105]),0,115);
@@ -976,7 +1017,7 @@ CORE = r"""() => {
   };
   const takeBeat=pressed=>rhythmMission.tick(STEP,pressed,false);
   const rhythmGun=rhythmMission.guns[-1];
-  for(let i=0;i<300 && rhythmMission.rhythm.remaining>.12;i++) takeBeat(false);
+  for(let i=0;i<480 && rhythmMission.rhythm.remaining>.12;i++) takeBeat(false);
   check(rhythmMission.side===-1 && rhythmMission.rhythm.target===beatTarget.id &&
     rhythmMission.rhythm.remaining<=.12 && rhythmGun.ammo===MAX_AMMO,
     'the player view moves to the station tracking the moving target before firing');
@@ -1000,6 +1041,93 @@ CORE = r"""() => {
   for(let i=0;i<60;i++) takeBeat(false);
   check(rhythmGun.ammo===ammoAtRelease && !rhythmMission.rhythm.bursting,'releasing a sustained burst stops firing');
   check(rhythmMission.telemetry.playerHits>0,'the timed burst hits the turning aircraft');
+
+  const lessonMission=new GunneryTutorial(c,sounds), lessons=new Set();
+  let trackedBeforeRange=false, penaltyAmmo=null;
+  for (let i=0;i<1200 && lessonMission.time<lessonMission.doneAt;i++) {
+    lessonMission.tick(STEP);
+    lessons.add(lessonMission.lesson);
+    if (lessonMission.rhythm.marker && lessonMission.ammo===MAX_AMMO &&
+        !Number.isFinite(lessonMission.rhythm.remaining)) trackedBeforeRange=true;
+    if (lessonMission.lesson==='lessonEarly') {
+      penaltyAmmo??=lessonMission.ammo;
+      check(lessonMission.ammo===penaltyAmmo && lessonMission.target.hp===1,'wide shot misses and the penalty blocks fire');
+    }
+  }
+  check(trackedBeforeRange && penaltyAmmo===MAX_AMMO-1,'tutorial tracks a distant contact and demonstrates one mistimed shot');
+  check(lessons.has('lessonCue') && lessons.has('lessonFire') && lessons.has('lessonKill') &&
+    lessonMission.kills===1 && lessonMission.doneAt<8,'the tutorial demonstrates the beat and ends after a real kill');
+
+  const demoSight=new Mission(c,sounds,777);
+  demoSight.rhythm=new RhythmFire();
+  demoSight.updateFlight=()=>{};
+  demoSight.player.pitch=0;
+  const tinyContact=aircraft('long-sight','BF109',V.add(demoSight.player.pos,[1350,0,25]),0,0);
+  tinyContact.hp=999; tinyContact.spawnWave=1;
+  demoSight.groups=[{members:[tinyContact]}];
+  for (const side of GUN_POSTS) if (side!==1) demoSight.guns[side].ammo=0;
+  for (let i=0;i<90;i++) demoSight.tick(STEP,false,true);
+  check(demoSight.rhythm.marker && !Number.isFinite(demoSight.rhythm.remaining) && demoSight.ammo===MAX_AMMO,
+    'a distant visible silhouette gets a lead marker without starting the firing timer');
+  tinyContact.pos=tinyContact.previous=V.add(demoSight.player.pos,[435,0,25]);
+  for (let i=0;i<480;i++) demoSight.tick(STEP,false,true);
+  check(demoSight.demoMissShown && demoSight.telemetry.playerHits>0,'the focused demo demonstrates a miss and then lands a timed burst');
+
+  const bombingCalls=[];
+  const campaign=new Mission(c,{...sounds,radioCall(en,{clips}) { bombingCalls.push({en,clips}); }},777);
+  campaign.integrity=44;
+  campaign.wingmen[0].hp=0;
+  campaign.escorts[0].hp=0;
+  campaign.guns[1].directHits=TURRET_HIT_LIMIT;
+  campaign.guns[-1].ammo=20;
+  campaign.wave=10;
+  campaign.nextWave=0;
+  const oldEscortIds=campaign.escorts.map(plane=>plane.id);
+  campaign.tick(STEP,false,false);
+  check(campaign.stageReport?.wave===10 && campaign.groups.length===0 && campaign.wave===10,
+    'the tenth wave ends in a bomb run before wave eleven can spawn');
+  for (let i=0;i<2000 && !campaign.stageReport.ready;i++) campaign.tick(STEP,false,false);
+  const report=campaign.stageReport;
+  check(report.ready && report.index===2 && bombingCalls.length===2 &&
+    report.lastRelease.count===12 && bombingCalls.every(call=>call.en.startsWith('B-17 ') &&
+      call.en.endsWith('bombs away!') && call.clips.every(clip=>RADIO_VOICES[clip])),
+    'each surviving bomber calls and releases with an embedded recording');
+  check(report.scoreBonus===500 && report.repairRate===25 && report.repair===14 && report.after===58,
+    'survivors award the exact score and partial hull repair shown in the report');
+  g.start(false);
+  g.mission=campaign;
+  g.render();
+  const payloadModel=r.model('BOMB_500');
+  check(r.gl.getError()===0 && payloadModel.count>=900 &&
+    r.opaque.some(item=>payloadModel.items.some(part=>part.mesh===item.mesh)),
+    'the detailed FlightGear bomb renders in the external view');
+  g.showStageReport();
+  check($('stage-title').textContent==='Mission accomplished at wave 10' &&
+    $('stage-results').textContent.includes('58%') && $('stage-formation').textContent.includes('4 bombers · 3 escort fighters'),
+    'the new stage window shows the bonus calculation and next formation');
+  $('btn-stage-continue').click();
+  check(g.state==='play' && !campaign.startNextStage() && campaign.integrity===58 &&
+    campaign.wave===11 && campaign.stage===2 && campaign.bombers.length===4 && campaign.escorts.length===3 &&
+    campaign.escorts.every(plane=>!oldEscortIds.includes(plane.id)) && campaign.enemies.length===6,
+    'stage two restarts the wave pattern with reinforcements and never applies the award twice');
+  check(campaign.score===200 && campaign.guns[-1].ammo===600 && turretDisabled(campaign.guns[1]),
+    'total score and turret damage carry over while ammunition is replenished');
+  g.start(true);
+  const demoCampaign=g.mission;
+  demoCampaign.wave=10;
+  demoCampaign.nextWave=0;
+  const releasedLoads=new Set();
+  for (let i=0;i<2200 && !demoCampaign.stageReport?.ready;i++) {
+    demoCampaign.tick(STEP,false,true);
+    if (demoCampaign.stageReport?.lastRelease) {
+      const {bomber,count}=demoCampaign.stageReport.lastRelease;
+      releasedLoads.add(bomber.key+':'+count);
+    }
+  }
+  g.frame(0); g.frame(20);
+  check(g.state==='hangar' && demoCampaign.stage===1 && demoCampaign.wave===10 &&
+    releasedLoads.has('B17G:12') && releasedLoads.has('B24J:8'),
+    'demo returns to hangar after every surviving bomber releases its load in wave ten');
 
   const demo=new Mission(c,sounds,281), modes=new Set(), targets=new Set();
   let enemyTracers=0, escortTracers=0, concurrent=false;
@@ -1029,6 +1157,17 @@ CORE = r"""() => {
 
   // Read real WebGL pixels through the starboard window for both colors.
   g.crt=false;
+  g.start(false,true);
+  const normalHud=g.drawHud;
+  let tutorialPanels=0;
+  g.drawHud=function(panels,...args) {
+    tutorialPanels=panels.length;
+    return normalHud.call(this,panels,...args);
+  };
+  g.mission.tick(STEP);
+  g.render();
+  check(tutorialPanels===1 && r.gl.getError()===0,'tutorial renders in one window');
+  g.drawHud=normalHud;
   g.start(false);
   const m=g.mission, base=m.player.pos;
   for (const [w,h,touch] of [[1152,720,false],[390,844,true]]) {
@@ -1098,6 +1237,9 @@ CORE = r"""() => {
     'the demo also zooms the AI panels independently');
   check(!views.find(panel=>panel.side===1).contact?.hostile,
     'contact cue does not report an enemy outside that panel');
+  const demoFocus=views.find(panel=>panel.side===m.side);
+  check(views.length===6 && views.filter(panel=>panel!==demoFocus).every(panel=>panel.w*panel.h<demoFocus.w*demoFocus.h*.35),
+    'the demo renders one focused view and five smaller previews');
   g.drawHud=originalDrawHud;
   g.state='play';
   m.groups=groups;
@@ -1169,14 +1311,26 @@ CORE = r"""() => {
   m.rhythm.shotMarker={aim:V.add(sightCamera.eye,V.scale(sightCamera.forward,180))};
   const activeView=stationLayout(innerWidth,innerHeight,false,m.side)[0];
   const originalArc=g.ctx.arc;
+  const originalRotate=g.ctx.rotate;
+  const threatArrowAngles=[];
   let projectedShot=false;
+  m.rhythm.threat={eta:0};
+  g.ctx.rotate=function(angle) {
+    threatArrowAngles.push(angle);
+    return originalRotate.call(this,angle);
+  };
   g.ctx.arc=function(x,y,radius,...args) {
-    if(radius===clamp(Math.min(activeView.w,activeView.h)*.066,12,28) &&
+    if(radius===clamp(Math.min(activeView.w,activeView.h)*.085,20,44) &&
         Math.abs(x-activeView.w/2)<10 && Math.abs(y-activeView.h/2)<10) projectedShot=true;
     return originalArc.call(this,x,y,radius,...args);
   };
   g.render();
   g.ctx.arc=originalArc;
+  g.ctx.rotate=originalRotate;
+  m.rhythm.threat=null;
+  check(threatArrowAngles.filter(angle=>close(angle,-Math.PI/2)).length>=2 &&
+    threatArrowAngles.filter(angle=>close(angle,Math.PI/2)).length>=2,
+    'imminent threat arrows converge on twelve and six');
   check(projectedShot && hudText.includes('ON BEAT') && m.rhythm.shotSide===null,
     'the firing cue projects the world-space aim point and lasts one render');
   g.ctx.fillText=fill;
@@ -1389,6 +1543,10 @@ CONTROLS = r"""() => {
   key('keydown','KeyH'); $('btn-demo').click();
   check(g.state==='demo','demo button');
   key('keydown','KeyH');
+  $('btn-start').click();
+  check(g.state==='tutorial','starting combat opens the tutorial');
+  for(let i=0;i<65;i++) tick(125);
+  check(g.state==='play' && g.mission.score===0 && g.mission.ammo===600,'tutorial leads into a clean mission');
   g.start(false);
   const m=g.mission;
   check(m.rhythm instanceof RhythmFire,'combat starts in rhythm mode');
@@ -1490,6 +1648,8 @@ CONTROLS = r"""() => {
   m.damageStructure(100,{name:'test'},'enemy'); tick(125);
   check(g.state==='over' && $('gameover-screen').style.display==='flex','mission over');
   $('btn-go-retry').click();
+  check(g.state==='tutorial','retry opens the tutorial');
+  key('keydown','Enter');
   check(g.state==='play' && g.mission.integrity===100 && g.mission.ammo===600 && g.mission.score===0,'retry');
 
   for (const [index,button] of buttons.entries()) {
@@ -1503,8 +1663,15 @@ CONTROLS = r"""() => {
     tick(125);
     button.pressed=true;
     tick(125);
+    check(g.state==='tutorial','fresh gamepad press opens the tutorial '+index);
+    tick(125);
+    check(g.state==='tutorial','holding the start button does not skip the tutorial '+index);
+    button.pressed=false;
+    tick(125);
+    button.pressed=true;
+    tick(125);
     check(g.state==='play' && g.mission.side===1 && g.mission.ammo===600,
-      'fresh gamepad press starts without firing or switching post '+index);
+      'fresh gamepad press skips without firing or switching post '+index);
     tick(125);
     check(g.mission.ammo===600,'holding a start trigger does not fire '+index);
     button.pressed=false;
@@ -1679,6 +1846,9 @@ def main():
                      positionFiring.renderer.gl.getError()===0;
             }"""), f'Offline cockpit inspection should work by touch for {key}'
         mobile.tap('#btn-start')
+        assert mobile.evaluate("positionFiring.state === 'tutorial'")
+        mobile.tap('#glCanvas', position={'x':150, 'y':300})
+        assert mobile.evaluate("positionFiring.state === 'play'")
         assert mobile.evaluate("""() => {
           const g=positionFiring;
           g.render();
@@ -1710,6 +1880,20 @@ def main():
         cdp.send('Input.dispatchTouchEvent', {'type':'touchMove','touchPoints':[{'x':x+35,'y':y+9}]})
         cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
         assert mobile.evaluate('positionFiring.mission.command') == command
+        mobile.evaluate("""() => {
+          const g=positionFiring,m=g.mission;
+          g.touchTap=false;
+          const contact=aircraft('touch-cue','BF109',transform(modelMatrix(m.player),[-370,0,26]),0,0);
+          contact.hp=999; contact.spawnWave=1;
+          m.groups=[{members:[contact]}]; m.updateFlight=()=>{}; m.jamRandom=()=>1;
+          for(const side of GUN_POSTS) if(side!==m.side) m.guns[side].ammo=0;
+          for(let i=0;i<360 && m.rhythm.remaining>.10;i++) m.tick(STEP,false,false);
+          if(m.rhythm.remaining>.12) throw Error('no touch firing cue');
+        }""")
+        mobile.tap('#glCanvas',position={'x':195,'y':280})
+        assert mobile.evaluate('positionFiring.touchTap')
+        mobile.evaluate('positionFiring.frame(positionFiring.last+125)')
+        assert mobile.evaluate('positionFiring.mission.ammo < 600')
         print('Mobile automatic aim, touch fire and crossing')
         browser.close()
 

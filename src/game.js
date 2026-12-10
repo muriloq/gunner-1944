@@ -9,6 +9,7 @@ const CONTACT_NAMES = {BF109:'Bf 109',FW190:'Fw 190',P51D:'P-51D',SPITFIRE:'Spit
 const STATION_PANEL_ORDER = [1,CHIN_POST,-1,DORSAL_POST,0,BALL_POST];
 const CONTROLLER_STATION_BUTTONS = [0,1,2,3,5,4]; // A, B, X, Y, RB, LB
 const CONTROLLER_STATION_LABELS = ['A','B','X','Y','RB','LB'];
+const THREAT_TRIANGLE_ANGLES = [-.75,-.25,.25,.75];
 
 function stationLayout(width,height,touch,active=null) {
   const columns=width>=700 || width>height ? 3 : 2;
@@ -67,6 +68,12 @@ class Game {
       }
     };
     this.spark=shape(this.renderer,[1,.58,.14,1],g=>g.beam([0,0,-.5],[0,0,.5],1),null,[.65,.24,.02]);
+    this.bombPayload=this.renderer.model('BOMB_500');
+    this.bombPhotos=Object.fromEntries(Object.entries(BOMB_RUN_PHOTOS).map(([key,data])=>{
+      const image=new Image();
+      image.src=`data:image/jpeg;base64,${data}`;
+      return [key,image];
+    }));
     this.state='hangar';
     this.key='FW190';
     this.orbit=[-.72,.29,1];
@@ -77,6 +84,7 @@ class Game {
     this.padFire=false;
     this.mouseFire=false;
     this.touchFire=false;
+    this.touchTap=false;
     this.drag=null;
     this.idle=0;
     this.accumulator=0;
@@ -103,6 +111,7 @@ class Game {
     $('btn-start').onclick=()=>this.start(false,true);
     $('btn-demo').onclick=()=>this.start(true,true);
     $('btn-go-retry').onclick=()=>this.start(false,true);
+    $('btn-stage-continue').onclick=()=>this.continueStage();
     $('btn-go-hangar').onclick=()=>this.hangar();
     $('btn-cockpit-view').onclick=()=>{
       const {cockpit}=this.renderer.model(this.key);
@@ -160,6 +169,16 @@ class Game {
         return;
       }
       if (e.code==='KeyH' && !e.repeat && this.state!=='hangar') this.hangar();
+      if (this.state==='stage' && !e.repeat && e.code==='Enter') {
+        e.preventDefault();
+        this.continueStage();
+        return;
+      }
+      if (this.state==='tutorial' && !e.repeat && ['Enter','Escape'].includes(e.code)) {
+        e.preventDefault();
+        this.finishTutorial();
+        return;
+      }
       if (!this.live()) return;
       if (this.state==='play' && !e.repeat) {
         if (e.code==='KeyQ') this.mission.beginCross(this.firingInput());
@@ -178,6 +197,17 @@ class Game {
     this.canvas.addEventListener('pointerdown',e=>{
       this.sound.init();
       if (e.button!==0) return;
+      if (this.state==='tutorial') {
+        this.finishTutorial();
+        return;
+      }
+      if (this.state==='play' && e.pointerType==='touch' && this.mission.rhythm && !this.mission.stageReport) {
+        if (this.touchPointer!=null) return;
+        this.touchPointer=e.pointerId;
+        this.touchFire=this.touchTap=true;
+        this.canvas.setPointerCapture(e.pointerId);
+        return;
+      }
       if (this.state==='play' && document.pointerLockElement!==this.canvas) {
         const panel=this.panelAt(e);
         if (!panel) return;
@@ -223,6 +253,11 @@ class Game {
     });
     for (const event of ['pointerup','pointercancel']) window.addEventListener(event,e=>{
       if (this.drag && this.drag.id===e.pointerId) this.drag=null;
+      if (this.touchPointer===e.pointerId) {
+        this.touchPointer=null;
+        this.touchFire=false;
+        if (event==='pointercancel') this.touchTap=false;
+      }
       if (e.pointerType!=='touch') this.mouseFire=false;
     });
     this.canvas.addEventListener('wheel',e=>{
@@ -238,7 +273,7 @@ class Game {
       e.preventDefault();
       this.sound.init();
       fire.setPointerCapture(e.pointerId);
-      this.touchFire=true;
+      this.touchFire=this.touchTap=true;
     });
     for (const event of ['pointerup','pointercancel','lostpointercapture']) fire.addEventListener(event,()=>{this.touchFire=false;});
   }
@@ -262,6 +297,7 @@ class Game {
     this.updateInterfaceToggles();
     this.updateAircraftCard();
     if (this.state==='over') this.updateSummary();
+    if (this.state==='stage') this.updateStageReport();
   }
 
   select(key) {
@@ -293,6 +329,8 @@ class Game {
   release() {
     this.keys.clear();
     this.mouseFire=this.touchFire=this.padFire=false;
+    this.touchTap=false;
+    this.touchPointer=null;
     this.drag=null;
     if (this.mission?.rhythm) this.mission.rhythm.queued=false;
   }
@@ -303,7 +341,7 @@ class Game {
     try { this.canvas.requestPointerLock()?.catch(()=>{}); } catch {}
   }
 
-  live() { return this.state==='play' || this.state==='demo'; }
+  live() { return this.state==='play' || this.state==='demo' || this.state==='tutorial'; }
 
   start(demo,gesture = false) {
     if (gesture) this.sound.init();
@@ -312,13 +350,24 @@ class Game {
     this.release();
     this.releaseFireAfterJump=false;
     this.stationZoom=Object.fromEntries(STATION_PANEL_ORDER.map(side=>[side,{level:1,move:null,target:null}]));
-    this.state=demo?'demo':'play';
-    this.mission=new Mission(this.cabin,this.sound,Number(URL_OPTIONS.get('seed') || (Date.now()>>>0)));
-    if (!demo) this.mission.rhythm=new RhythmFire();
+    this.state=demo?'demo':gesture?'tutorial':'play';
+    if (this.state==='tutorial') this.mission=new GunneryTutorial(this.cabin,this.sound);
+    else {
+      this.mission=new Mission(this.cabin,this.sound,Number(URL_OPTIONS.get('seed') || (Date.now()>>>0)));
+      this.mission.rhythm=new RhythmFire();
+    }
     this.accumulator=0;
     $('title-screen').style.display='none';
     $('gameover-screen').style.display='none';
-    $('touch-bar').classList.toggle('active',!demo);
+    $('stage-screen').style.display='none';
+    $('touch-bar').classList.toggle('active',this.state==='play');
+  }
+
+  finishTutorial() {
+    const triggerHeld=this.padFire;
+    this.start(false);
+    this.padFire=triggerHeld;
+    this.releaseFireAfterJump=triggerHeld;
   }
 
   hangar() {
@@ -329,6 +378,7 @@ class Game {
     if (document.pointerLockElement) document.exitPointerLock();
     $('title-screen').style.display='flex';
     $('gameover-screen').style.display='none';
+    $('stage-screen').style.display='none';
     $('touch-bar').classList.remove('active');
   }
 
@@ -350,8 +400,46 @@ class Game {
       `${l.losses} · ${l.wing} ${m.wingLosses} · ${l.escort} ${m.escortLosses}`,
       `${l.kills} +${m.killPoints} · ${l.hits} +${m.hitPoints}`,
       `${l.penalties} −${m.lossPoints}`,
+      ...(m.stageBonus?[`${l.stageScoreLabel} +${m.stageBonus}`]:[]),
       `${l.score} ${m.score}`
     ].join('\n');
+  }
+
+  showStageReport() {
+    this.stageMode=this.state;
+    this.state='stage';
+    this.stageAdvanceAt=this.time+12;
+    this.release();
+    this.sound.stopFighterEngines();
+    if (document.pointerLockElement) document.exitPointerLock();
+    $('touch-bar').classList.remove('active');
+    $('stage-screen').style.display='flex';
+    this.updateStageReport();
+  }
+
+  updateStageReport() {
+    const m=this.mission, report=m.stageReport, l=this.labels, bombers=report.bombers.length;
+    const format=value=>value.toLocaleString(this.language,{maximumFractionDigits:1});
+    $('stage-title').textContent=l.stageAccomplished(report.wave);
+    $('stage-results').textContent=[
+      l.stageSurvivors(bombers,report.escorts),
+      l.stageScore(bombers,report.escorts,format(report.scoreBonus),BOMBER_SCORE_BONUS,ESCORT_SCORE_BONUS),
+      l.stageRepair(bombers,report.escorts,report.repairRate,REPAIR_CAP,BOMBER_REPAIR_RATE,ESCORT_REPAIR_RATE),
+      l.stageIntegrity(format(report.before),format(100-report.before),report.repairRate,format(report.repair),format(report.after)),
+      `${l.score} ${format(m.score)}`
+    ].join('\n');
+    $('stage-next').textContent=l.stageNext(report.stage);
+    $('stage-formation').textContent=l.stageFormation(report.stage+2,report.stage+1,
+      m.fightersPerGroup(1,report.stage)*FIGHTER_WAVES[0].length);
+  }
+
+  continueStage() {
+    if (this.state!=='stage' || !this.mission.startNextStage()) return;
+    this.releaseFireAfterJump=this.firingInput();
+    this.state=this.stageMode;
+    this.accumulator=0;
+    $('stage-screen').style.display='none';
+    $('touch-bar').classList.toggle('active',this.state==='play');
   }
 
   bumpAim(x,y) {
@@ -394,8 +482,16 @@ class Game {
     const closest=pressed(10), most=pressed(11);
     this.padButtons=buttons;
     this.padFire=Boolean(buttons[6]||buttons[7]);
+    if (anyPressed && this.state==='stage') {
+      this.continueStage();
+      return;
+    }
     if (anyPressed && this.state==='demo') {
       this.hangar();
+      return;
+    }
+    if (anyPressed && this.state==='tutorial') {
+      this.finishTutorial();
       return;
     }
     if (anyPressed && this.state==='hangar') {
@@ -462,6 +558,7 @@ class Game {
     if (document.visibilityState!=='visible') return;
     this.time+=Math.min(dt,.25);
     this.pollGamepad(Math.min(dt,.13));
+    if (this.state==='stage' && this.time>=this.stageAdvanceAt) this.continueStage();
     if (this.state==='hangar') {
       this.idle+=dt;
       if (this.idle>=20) this.start(true);
@@ -476,15 +573,87 @@ class Game {
           const y=Number(pressed('KeyW','ArrowUp'))-Number(pressed('KeyS','ArrowDown'));
           if (x||y) this.bumpAim(x*STEP*1.55,y*STEP*1.2);
         }
-        const firing=this.firingInput();
+        const firing=this.firingInput() || this.touchTap;
+        this.touchTap=false;
         if (!firing) this.releaseFireAfterJump=false;
-        this.mission.tick(STEP,firing && !this.releaseFireAfterJump,this.state==='demo');
+        this.mission.tick(STEP,this.state==='play' && firing && !this.releaseFireAfterJump,this.state==='demo');
         this.accumulator-=STEP;
-        if (!this.mission.integrity) this.finish();
+        if (this.mission.stageReport) $('touch-bar').classList.remove('active');
+        if (this.state==='tutorial' && this.mission.time>=this.mission.doneAt) this.finishTutorial();
+        else if (this.mission.stageReport?.ready) {
+          if (this.state==='demo') this.hangar();
+          else this.showStageReport();
+        }
+        else if (!this.mission.integrity) this.finish();
       }
       if (this.live()) this.mission.updateEnemyAudio();
     }
     this.render(dt);
+  }
+
+  renderBombRun() {
+    const m=this.mission, report=m.stageReport, r=this.renderer, l=this.labels;
+    const ctx=this.ctx, w=this.hud.clientWidth, h=this.hud.clientHeight, dpr=devicePixelRatio||1;
+    const origin=m.player.pos;
+    const formation=report.bombers.map(plane=>V.sub(plane.pos,origin));
+    const release=report.releasing || report.lastRelease;
+    const center=V.scale(formation.reduce(V.add),1/formation.length);
+    const span=Math.max(25,...formation.map(point=>V.length(V.sub(point,center))));
+    const wideEye=V.add(center,V.scale(V.unit([-1,.58,.8]),80+span*(w<h?4.0:2.35)));
+    const close=release?formation[report.bombers.indexOf(release.bomber)]:null;
+    const follow=release?smooth(clamp((m.time-release.startedAt)/.35,0,1)):0;
+    const eye=close?V.mix(wideEye,V.add(close,[-19,-5,-13]),follow):wideEye;
+    const look=close?V.mix(center,V.add(close,[0,-4,0]),follow):center;
+    r.begin(eye,V.unit(V.sub(look,eye)),UP,this.crt,this.time,false,null,false,V.add(origin,eye));
+    for (const [i,plane] of report.bombers.entries()) {
+      const pose=modelMatrix(plane,formation[i]);
+      const filter=plane.key==='B17G'?keepExternalPart:undefined;
+      r.queueModel(r.model(plane.key),multiply(pose,AIRCRAFT_ROOT),this.time*5.35,
+        {paint:AIRCRAFT_SPECS[plane.key].camoId,filter});
+      if (plane.key==='B17G') this.cabin.drawExternalTurrets(pose);
+    }
+    for (const bomb of m.bombs) {
+      const pitch=Math.atan2(bomb.velocity[1],Math.hypot(bomb.velocity[0],bomb.velocity[2]));
+      const pose=attitude(bomb.yaw,pitch,0,V.sub(bomb.pos,origin));
+      r.queueModel(this.bombPayload,pose);
+    }
+    r.draw();
+    if (this.hud.width!==Math.round(w*dpr) || this.hud.height!==Math.round(h*dpr)) {
+      this.hud.width=Math.round(w*dpr);
+      this.hud.height=Math.round(h*dpr);
+    }
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    ctx.clearRect(0,0,w,h);
+    ctx.fillStyle='#091612e8';
+    ctx.fillRect(0,0,w,52);
+    ctx.fillRect(0,h-66,w,66);
+    ctx.textAlign='left';
+    ctx.font='bold 17px system-ui';
+    ctx.fillStyle='#d9ffe8';
+    ctx.fillText(l.stageAccomplished(report.wave),12,23,Math.max(1,w-$('interface-controls').offsetWidth-28));
+    ctx.fillText(l.stageBombing(report.index,report.bombers.length),12,45,w-24);
+    if (release) {
+      ctx.textAlign='center';
+      ctx.font='bold 19px system-ui';
+      ctx.fillStyle='#ffd2a2';
+      const load=BOMB_LOADS[release.bomber.key];
+      const caption=report.releasing?release.bomber.callsign[1]:this.language==='en'?m.call.en:m.call.pt;
+      ctx.fillText(caption,w/2,h-39,w-20);
+      ctx.font='600 13px system-ui';
+      ctx.fillText(l.bombRelease(release.count,load),w/2,h-16,w-20);
+      const photo=this.bombPhotos[release.bomber.key];
+      if (photo.complete && photo.naturalWidth) {
+        const photoWidth=Math.min(w*.37,224), photoHeight=photoWidth*photo.naturalHeight/photo.naturalWidth;
+        const x=w-photoWidth-10, y=61;
+        ctx.fillStyle='#091612ed';
+        ctx.fillRect(x-2,y-2,photoWidth+4,photoHeight+22);
+        ctx.drawImage(photo,x,y,photoWidth,photoHeight);
+        ctx.font='bold 10px system-ui';
+        ctx.textAlign='left';
+        ctx.fillStyle='#d9ffe8';
+        ctx.fillText(l.archivePhoto,x+4,y+photoHeight+13,photoWidth-8);
+      }
+    }
   }
 
   camera(root,side=this.mission.side) {
@@ -605,13 +774,17 @@ class Game {
       this.ctx.clearRect(0,0,this.hud.width,this.hud.height);
       return;
     }
+    if (this.mission.stageReport) {
+      this.renderBombRun();
+      return;
+    }
     const m=this.mission, origin=m.player.pos;
     const flex=m.shake*Math.sin(m.time*91);
     const root=attitude(m.player.yaw,m.player.pitch+flex*.005,m.player.roll+flex*.011,[0,0,0]);
     const width=this.hud.clientWidth, height=this.hud.clientHeight;
     const touch=this.state==='play' && matchMedia('(pointer: coarse)').matches;
-    const active=this.state==='play'?m.side:null;
-    const panels=stationLayout(width,height,touch,active);
+    const panels=this.state==='tutorial'?[{side:m.side,x:4,y:51,w:width-8,h:Math.max(1,height-55)}]:
+      stationLayout(width,height,touch,m.side);
     const contacts=[[m.wingmen,2],[m.escorts,0],[m.enemies,1]].flatMap(([planes,mark])=>
       planes.filter(plane=>plane.hp>0).map(plane=>({plane,mark,position:V.sub(plane.pos,origin)})));
     for (const panel of panels) {
@@ -621,7 +794,7 @@ class Game {
     const first=panels[0], camera=first.camera;
     const matrices=[r.begin(camera.eye,camera.forward,camera.up,this.crt,this.time,false,first,false,V.add(origin,camera.eye))];
     for (const {plane:a,mark,position} of contacts) {
-      r.contactMark=mark;
+      r.contactMark=mark===2?2:0;
       const airframe=modelMatrix(a,position);
       const matrix=multiply(airframe,AIRCRAFT_ROOT);
       const asset=r.model(a.key);
@@ -680,7 +853,7 @@ class Game {
     ctx.setTransform(dpr,0,0,dpr,0,0);
     ctx.clearRect(0,0,w,h);
     if (this.state==='over') return;
-    const m=this.mission, l=this.labels, demo=this.state==='demo';
+    const m=this.mission, l=this.labels, demo=this.state==='demo', tutorial=this.state==='tutorial';
     const footer=Math.max(...panels.map(panel=>panel.y+panel.h))+3;
     ctx.fillStyle='#091612';
     ctx.fillRect(0,0,w,48);
@@ -688,18 +861,19 @@ class Game {
     ctx.fillStyle='#b4e3c5';
     ctx.font='bold 12px monospace';
     const infoWidth=Math.max(10,w-$('interface-controls').offsetWidth-34);
-    ctx.fillText(`${demo?l.demo+'  ·  ':''}${l.wave} ${m.wave}  ·  ${l.score} ${m.score}  ·  ${l.hull} ${m.integrity}%`,
+    ctx.fillText(tutorial?l.tutorial:`${demo?l.demo+'  ·  ':''}${l.wave} ${m.wave}  ·  ${l.score} ${m.score}  ·  ${l.hull} ${Math.round(m.integrity*10)/10}%`,
       10,20,infoWidth);
     ctx.font='10px monospace';
     const status=m.cross?`${l.transfer} ${l.stations[m.cross.to]}`:
       m.evasion.order ? (m.evasion.order.frontal?l.dive:l.turn) :
-        `${l.kills} ${m.kills}+${m.escortKills}  ·  ${l.wing} ${m.wingmen.length-m.wingLosses}/${m.wingmen.length}  ·  ${l.escortShort} ${m.escorts.length-m.escortLosses}/${m.escorts.length}`;
-    ctx.fillText(status,10,37,infoWidth);
-    for (const [i,panel] of panels.entries()) this.drawPanel(panel,matrices[i],i,!demo && panel.side===m.side);
+        `${l.kills} ${m.kills}+${m.escortKills}  ·  ${l.wing} ${m.bombers.length-1}/${m.wingmen.length}  ·  ${l.escortShort} ${m.escorts.filter(plane=>plane.hp>0).length}/${m.escorts.length}`;
+    ctx.fillText(tutorial?l.tutorialSkip:status,10,37,infoWidth);
+    for (const [i,panel] of panels.entries()) this.drawPanel(panel,matrices[i],i,panel.side===m.side);
     if (m.rhythm) {
       m.rhythm.shotSide=null;
       m.rhythm.shotMarker=null;
     }
+    if (tutorial) return;
 
     const room=h-footer-(touch?58:0);
     const radioActive=m.call && m.time<m.radioUntil;
@@ -743,7 +917,8 @@ class Game {
     const ndcY=p?p[1]:Math.sign(V.dot(look,camera.up))*.48;
     const focal=h*.5/Math.tan(fov/2), waist=isWaistPost(side), sperry=isSperryPost(side);
     const px=clamp(w*(.5+ndcX/2),6,w-6), py=clamp(h*(.5-ndcY/2),22,Math.max(22,h-17));
-    const warning=selected && m.warning;
+    const player=selected && this.state==='play';
+    const warning=player && m.warning;
     const rhythm=selected && m.rhythm;
     ctx.save();
     ctx.translate(x,y);
@@ -789,10 +964,11 @@ class Game {
       };
       const center=marker?onPanel(marker.aim):[px,py];
       const [cx,cy]=center || [px,py];
-      const radius=clamp(Math.min(w,h)*.066,12,28);
+      const radius=clamp(Math.min(w,h)*.085,20,44);
       const outer=radius*(shot?1:rhythm.radius);
       const hue=cue?355:lerp(140,0,rhythm.progress);
-      if (center && (shot || (marker && !rhythm.bursting))) {
+      const urgency=smooth(clamp(1-(rhythm.threat?.eta ?? Infinity)/THREAT_LOOKAHEAD,0,1));
+      if (center && (shot || (marker && (!rhythm.bursting || urgency>0)))) {
         const contact=onPanel(marker?.contact);
         if (contact && Math.hypot(contact[0]-cx,contact[1]-cy)>10) {
           ctx.lineWidth=1.5;
@@ -806,33 +982,39 @@ class Game {
           ctx.stroke();
         }
         const color=shot?'#eeffff':`hsl(${hue} 100% 61%)`;
-        ctx.beginPath();
-        ctx.arc(cx,cy,outer,0,2*Math.PI);
-        ctx.lineWidth=shot?10:7;
-        ctx.strokeStyle='#070e18e6';
-        ctx.stroke();
-        ctx.shadowColor=color;
-        ctx.shadowBlur=shot?26:cue?20:13;
-        ctx.lineWidth=shot?5:3.5;
-        ctx.strokeStyle=color;
-        ctx.stroke();
-        ctx.shadowBlur=0;
-        ctx.lineWidth=1;
-        ctx.strokeStyle=shot?'#ffffff':`hsl(${hue} 100% 90%)`;
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.arc(cx,cy,radius,0,2*Math.PI);
-        ctx.stroke();
-        ctx.fillStyle=color;
-        for (let quarter=0;quarter<4;quarter++) {
+        if (shot || !rhythm.bursting) {
+          ctx.beginPath();
+          ctx.arc(cx,cy,outer,0,2*Math.PI);
+          ctx.lineWidth=shot?10:7;
+          ctx.strokeStyle='#070e18e6';
+          ctx.stroke();
+          ctx.shadowColor=color;
+          ctx.shadowBlur=shot?26:cue?20:13;
+          ctx.lineWidth=shot?5:3.5;
+          ctx.strokeStyle=color;
+          ctx.stroke();
+          ctx.shadowBlur=0;
+          ctx.lineWidth=1;
+          ctx.strokeStyle=shot?'#ffffff':`hsl(${hue} 100% 90%)`;
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(cx,cy,radius,0,2*Math.PI);
+          ctx.stroke();
+        }
+        const arrowRadius=!shot && rhythm.bursting?radius*1.3:outer;
+        ctx.fillStyle=urgency>0 && !shot?`hsl(${lerp(50,4,urgency)} 100% 65%)`:color;
+        for (const angle of THREAT_TRIANGLE_ANGLES) {
           ctx.save();
           ctx.translate(cx,cy);
-          ctx.rotate((quarter+.5)*Math.PI/2);
+          ctx.rotate(Math.PI*lerp(angle,Math.sign(angle)*.5,urgency));
           ctx.beginPath();
-          ctx.moveTo(outer-5,0);
-          ctx.lineTo(outer+5,-4.5);
-          ctx.lineTo(outer+5,4.5);
+          ctx.moveTo(arrowRadius-5,0);
+          ctx.lineTo(arrowRadius+12,-8);
+          ctx.lineTo(arrowRadius+12,8);
           ctx.closePath();
+          ctx.lineWidth=3;
+          ctx.strokeStyle='#081019';
+          ctx.stroke();
           ctx.fill();
           ctx.restore();
         }
@@ -841,10 +1023,11 @@ class Game {
         ctx.arc(cx,cy,shot?3:2,0,2*Math.PI);
         ctx.fill();
       }
-      const prompt=shot?l.rhythmShot:rhythm.bursting?l.rhythmBurst:rhythm.cooling?l.rhythmCooling:
-        rhythm.queued?l.rhythmQueued:cue?l.rhythmFire:
-        m.time<rhythm.earlyUntil?l.rhythmEarly:rhythm.target===null?l.rhythmSearch:l.rhythmWait;
-      ctx.font='bold 11px monospace';
+      const prompt=shot?l.rhythmShot:rhythm.bursting?l.rhythmBurst:m.time<rhythm.earlyUntil?
+        `${l.rhythmEarly} · ${(rhythm.earlyUntil-m.time).toFixed(1)} s`:
+        rhythm.cooling?l.rhythmCooling:rhythm.queued?l.rhythmQueued:cue?l.rhythmFire:
+        rhythm.target===null?l.rhythmSearch:Number.isFinite(rhythm.remaining)?`${rhythm.remaining.toFixed(1)} s`:l.rhythmTracking;
+      ctx.font='bold 15px monospace';
       ctx.textAlign='center';
       ctx.fillStyle=shot?'#eeffff':cue?'#ff788f':'#fff1cc';
       ctx.strokeStyle='#071019';
@@ -884,7 +1067,7 @@ class Game {
     ctx.textBaseline='alphabetic';
     ctx.font='bold 10px monospace';
     ctx.fillStyle=selected?'#b9ffd1':'#d4ded8';
-    const zoom=this.stationZoom[side].level, operator=selected?l.playerControl:l.aiControl;
+    const zoom=this.stationZoom[side].level, operator=player?l.playerControl:l.aiControl;
     const status=disabled?l.turretDisabled:zoom>1.1?`${zoom.toFixed(1)}× · ${operator}`:operator;
     ctx.textAlign='left';
     const shortcut=this.padIndex==null?index+1:CONTROLLER_STATION_LABELS[index];
@@ -896,7 +1079,7 @@ class Game {
     ctx.fillText(gun.jam?l.jam:gun.overheated?l.hot:`${l.heat} ${Math.round(gun.heat*100)}%`,w-6,h-4,w*.5);
     ctx.textAlign='left';
     ctx.fillText(`.50  ${gun.ammo}`,6,h-4);
-    if (selected && m.hitCall && m.time<m.hitCall.until) {
+    if (player && m.hitCall && m.time<m.hitCall.until) {
       ctx.textAlign='center';
       ctx.fillStyle='#e1ffee';
       ctx.fillText(l[m.hitCall.label],w/2,h-4,w*.55);
@@ -921,7 +1104,35 @@ class Game {
     ctx.strokeStyle=disabled?'#c65b50':selected?'#8cffa8':'#476457';
     ctx.lineWidth=selected?2:1;
     ctx.strokeRect(1,1,w-2,h-2);
+    if (selected && this.state!=='play' && m.rhythm) {
+      const rhythm=m.rhythm;
+      const lesson=m.lesson || (m.time-m.lastKillAt<1.2?'lessonKill':m.time<rhythm.earlyUntil?'lessonEarly':rhythm.bursting?'lessonFire':
+        rhythm.cooling?'lessonRecover':rhythm.remaining<=.12?'lessonCue':
+          Number.isFinite(rhythm.remaining)?'lessonTrack':rhythm.marker?'lessonApproach':'lessonScan');
+      this.drawLesson(w,h,l[lesson]);
+    }
     ctx.restore();
+  }
+
+  drawLesson(w,h,[title,explanation]) {
+    const ctx=this.ctx, size=clamp(w*.042,17,25), lineHeight=size+4, maxWidth=w-44;
+    const lines=[];
+    ctx.font=`600 ${size}px system-ui`;
+    for (const word of explanation.split(' ')) {
+      const last=lines.at(-1);
+      if (last && ctx.measureText(last+' '+word).width<=maxWidth) lines[lines.length-1]+=' '+word;
+      else lines.push(word);
+    }
+    const boxHeight=(lines.length+1)*lineHeight+14, top=Math.max(40,h-boxHeight-26);
+    ctx.fillStyle='rgba(4,13,19,.94)';
+    ctx.fillRect(8,top,w-16,boxHeight);
+    ctx.textAlign='center';
+    ctx.fillStyle='#aaffce';
+    ctx.font=`bold ${size}px system-ui`;
+    ctx.fillText(title,w/2,top+size+5,maxWidth);
+    ctx.fillStyle='#f5fbff';
+    ctx.font=`600 ${size}px system-ui`;
+    for (const [index,line] of lines.entries()) ctx.fillText(line,w/2,top+size+5+(index+1)*lineHeight,maxWidth);
   }
 
 }
