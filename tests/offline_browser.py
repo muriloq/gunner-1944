@@ -729,9 +729,9 @@ CORE = r"""() => {
   const firstEnemy=points.enemies[0];
   points.spawnWave();
   const secondEnemy=points.enemies.find(a=>a.spawnWave===2);
-  const shot=(target,team,count=1)=>{
+  const shot=(target,team,count=1,human=team==='player')=>{
     const start=V.add(target.pos,[23,0,0]);
-    points.bullets=Array.from({length:count},()=>({pos:start,previous:start,vel:[-600,0,0],team,life:1}));
+    points.bullets=Array.from({length:count},()=>({pos:start,previous:start,vel:[-600,0,0],team,human,life:1}));
     points.updateProjectiles(.065);
   };
   const wing=points.wingmen[0], escortCraft=points.escorts[0];
@@ -750,15 +750,40 @@ CORE = r"""() => {
   shot(firstEnemy,'player');
   check(firstEnemy.hp===1 && points.kills===0 && points.hitPoints===25 && points.score===-275,
     'nonlethal gunner hit counts at the target spawn wave');
+  check(points.hitCall.label==='playerHit','a human projectile gets a player hit caption');
   shot(firstEnemy,'player',2);
   check(firstEnemy.hp===0 && points.kills===1 && points.killPoints===100 && points.hitPoints===25,
     'killing shot does not also award a hit');
+  check(points.radio[0].clips[0]==='kill-1' && points.radio[0].en==='You got him!',
+    'a human kill gets the second-person recorded call');
   shot(secondEnemy,'escort');
   check(secondEnemy.hp===1 && points.hitPoints===75 && points.escortKills===0,
     'nonlethal escort hit scales by wave');
+  check(points.hitCall.label==='escortHit','escort hit uses a neutral caption');
   shot(secondEnemy,'escort');
   check(secondEnemy.hp===0 && points.escortKills===1 && points.killPoints===300 &&
     points.hitPoints===75 && points.lossPoints===300 && points.score===75,'score breakdown');
+  const neutralKill=call=>/^kill-[2-5]$/.test(call.clips[0]) && !/\b(?:you|você)\b/i.test(call.en+' '+call.pt);
+  check(neutralKill(points.radio[0]),'escort uses a neutral English recording and captions in both languages');
+  const crewPoints=new Mission(c,sounds,91);
+  crewPoints.crewRandom=()=>1;
+  const crewEnemy=crewPoints.enemies[0];
+  crewEnemy.pos=crewEnemy.previous=firstEnemy.pos;
+  crewEnemy.hp=2;
+  crewPoints.groups=[{members:[crewEnemy]}];
+  crewPoints.selectPost(-1);
+  crewPoints.trigger(true,1,[0,0],false);
+  const crewRound=crewPoints.bullets[0];
+  check(crewRound?.human===false && crewRound.station===1,'crew round records its operator at launch');
+  crewPoints.selectPost(1);
+  const landCrewRound=()=>{
+    crewPoints.bullets=[{...crewRound,pos:V.add(crewEnemy.pos,[23,0,0]),vel:[-600,0,0]}];
+    crewPoints.updateProjectiles(.065);
+  };
+  landCrewRound();
+  check(crewPoints.hitCall.label==='crewHit','a crew round retains its authorship after a station handoff');
+  landCrewRound();
+  check(neutralKill(crewPoints.radio[0]),'crew kill uses a neutral recording even from the bomber');
 
   const e=new Mission(c,sounds,777);
   const instruments=e.flightInstruments;
@@ -885,6 +910,96 @@ CORE = r"""() => {
   for (let i=0;i<240;i++) watch.tick(STEP,false,true);
   check(watcher.ai.target?.id===reachable.id && watcher.belt>0,
     'tail AI gives priority to the contact it can engage');
+
+  const crewTrial=auto=>{
+    const mission=new Mission(c,sounds,222);
+    mission.updateFlight=()=>{};
+    mission.crewRandom=()=>.55;
+    mission.player.pitch=0;
+    const target=aircraft('crew-trial','BF109',V.add(mission.player.pos,[-60,0,-420]),0,0);
+    target.hp=999; target.spawnWave=1;
+    mission.groups=[{members:[target]}];
+    for (const side of GUN_POSTS) if (side!==0) mission.guns[side].ammo=0;
+    if (!auto) {
+      mission.rhythm=new RhythmFire();
+      mission.rhythmStation=()=>1;
+    }
+    for (let i=0;i<1200;i++) mission.tick(STEP,false,auto);
+    check(mission.bullets.filter(round=>round.station===0).every(round=>round.human===false),
+      'rounds from AI stations retain their shooter attribution in flight');
+    return mission.guns[0].belt;
+  };
+  const demoRounds=crewTrial(true), supportRounds=crewTrial(false);
+  check(supportRounds>0 && supportRounds<demoRounds*.65,'support crew fires less than demo crew at the same contact');
+
+  const rhythm=new RhythmFire();
+  const ready={ammo:600,heat:0,cooldown:0};
+  const nearBeat={id:'near',range:110,angles:[0,0]}, farBeat={id:'far',range:540,angles:[0,0]};
+  rhythm.advance(STEP,0,1,nearBeat,ready,false);
+  const nearRadius=rhythm.radius;
+  rhythm.advance(STEP,0,1,farBeat,ready,false);
+  const farRadius=rhythm.radius;
+  check(farRadius>nearRadius,'target distance sets the starting radius');
+  let beatTime=0;
+  const beat=pressed=>rhythm.advance(STEP,beatTime+=STEP,1,farBeat,ready,pressed);
+  check(!beat(true),'early trigger press is rejected');
+  for(let i=0;i<155;i++)
+    check(!beat(true) && !rhythm.overlap && rhythm.radius>1,'held trigger misses and the rings stay apart');
+  check(rhythm.progress<.2,'a missed beat resets the contraction');
+  beat(false);
+  for(let i=0;i<140 && rhythm.remaining>.12;i++) beat(false);
+  check(!beat(true) && rhythm.queued && rhythm.radius>1,'a fresh press queues a shot while the circles are separate');
+  let fired=false;
+  for(let i=0;i<18 && !fired;i++) fired=beat(true);
+  check(fired && rhythm.overlap && rhythm.radius===1,'the rings meet only on the firing step');
+  rhythm.fired(beatTime);
+  check(beat(false) && rhythm.bursting,'an early release completes the minimum burst');
+  beatTime=rhythm.burstUntil;
+  check(!beat(false) && !rhythm.bursting,'a short press stops after two seconds');
+  check(!beat(true) && rhythm.cooling && rhythm.shotSide===1,'cooldown rejects a new press and the shot is marked for rendering');
+
+  const rhythmMission=new Mission(c,sounds,122);
+  rhythmMission.rhythm=new RhythmFire();
+  rhythmMission.jamRandom=()=>1;
+  rhythmMission.player.pitch=0;
+  for(const side of GUN_POSTS) if(Math.abs(side)!==1) rhythmMission.guns[side].ammo=0;
+  const beatTarget=aircraft('rhythm-foe','BF109',V.add(rhythmMission.player.pos,[-360,0,-105]),0,115);
+  beatTarget.hp=999; beatTarget.spawnWave=1; beatTarget.turnRate=.145;
+  rhythmMission.groups=[{members:[beatTarget]}];
+  rhythmMission.updateFlight=dt=>{
+    beatTarget.yaw+=beatTarget.turnRate*dt;
+    beatTarget.vel=V.scale(direction(beatTarget.yaw,0),beatTarget.speed);
+    for (const plane of [rhythmMission.player,beatTarget]) {
+      plane.previous=plane.pos;
+      plane.pos=V.add(plane.pos,V.scale(plane.vel,dt));
+    }
+  };
+  const takeBeat=pressed=>rhythmMission.tick(STEP,pressed,false);
+  const rhythmGun=rhythmMission.guns[-1];
+  for(let i=0;i<300 && rhythmMission.rhythm.remaining>.12;i++) takeBeat(false);
+  check(rhythmMission.side===-1 && rhythmMission.rhythm.target===beatTarget.id &&
+    rhythmMission.rhythm.remaining<=.12 && rhythmGun.ammo===MAX_AMMO,
+    'the player view moves to the station tracking the moving target before firing');
+  const currentBearing=postAngles(-1,V.sub(beatTarget.pos,rhythmMission.player.pos))[0];
+  check(Math.abs(wrapAngle(rhythmMission.rhythm.angles[0]-currentBearing))>.025,
+    'predictive aim leads the moving target');
+  const marker=rhythmMission.rhythm.marker;
+  check(V.length(V.sub(marker.aim,marker.contact))>5,'the displayed aim point leads the fighter silhouette');
+  takeBeat(true);
+  check(rhythmGun.ammo===MAX_AMMO && rhythmMission.rhythm.queued,'trigger is queued for the exact beat');
+  for(let i=0;i<18 && rhythmGun.ammo===MAX_AMMO;i++) takeBeat(true);
+  check(rhythmGun.ammo===MAX_AMMO-1 && rhythmMission.rhythm.shotSide===-1 &&
+    rhythmMission.rhythm.bursting && rhythmGun.yawRate===0,'the beat settles aim and starts a real burst');
+  for(let i=0;i<240;i++) takeBeat(true);
+  const ammoAtTwoSeconds=rhythmGun.ammo;
+  for(let i=0;i<60;i++) takeBeat(true);
+  check(rhythmMission.rhythm.bursting && ammoAtTwoSeconds<=MAX_AMMO-24 &&
+    rhythmGun.ammo<ammoAtTwoSeconds,'keeping the trigger held extends the burst past two seconds');
+  const ammoAtRelease=rhythmGun.ammo;
+  takeBeat(false);
+  for(let i=0;i<60;i++) takeBeat(false);
+  check(rhythmGun.ammo===ammoAtRelease && !rhythmMission.rhythm.bursting,'releasing a sustained burst stops firing');
+  check(rhythmMission.telemetry.playerHits>0,'the timed burst hits the turning aircraft');
 
   const demo=new Mission(c,sounds,281), modes=new Set(), targets=new Set();
   let enemyTracers=0, escortTracers=0, concurrent=false;
@@ -1024,7 +1139,7 @@ CORE = r"""() => {
   g.ctx.fillText=fill;
   check(hudText.some(label=>label.includes('PONTOS 0')),'live score on HUD');
   check(hudText.includes(String(Math.round(m.flightInstruments.indicatedMph))),'digital IAS is visible on the dial');
-  check(['VEL. IND.','MPH','339° T','1000 PÉS/MIN','ATITUDE','RADS','VOCÊ','CALOR 0%','PLANTA','PERFIL','RADAR','1 km','INIMIGO','CAÇA AL.','BOMB. AL.']
+  check(['VEL. IND.','MPH','339° T','1000 PÉS/MIN','ATITUDE','BUSCANDO ALVO','VOCÊ','CALOR 0%','PLANTA','PERFIL','RADAR','1 km','INIMIGO','CAÇA AL.','BOMB. AL.']
     .every(label=>hudText.includes(label)), 'Portuguese HUD, radar legend, instruments and reticle');
   check(hudText.filter(label=>label==='IA').length===5 && hudText.filter(label=>label==='VOCÊ').length===1,
     'six player and AI panels');
@@ -1049,7 +1164,21 @@ CORE = r"""() => {
   g.ctx.fillText=(text,...args)=>{hudText.push(text);fill(text,...args);};
   m.call={en:'English sample',pt:'Exemplo em português'};
   m.radioUntil=m.time+1;
+  m.rhythm.shotSide=m.side;
+  const sightCamera=g.camera(modelMatrix(m.player));
+  m.rhythm.shotMarker={aim:V.add(sightCamera.eye,V.scale(sightCamera.forward,180))};
+  const activeView=stationLayout(innerWidth,innerHeight,false,m.side)[0];
+  const originalArc=g.ctx.arc;
+  let projectedShot=false;
+  g.ctx.arc=function(x,y,radius,...args) {
+    if(radius===clamp(Math.min(activeView.w,activeView.h)*.066,12,28) &&
+        Math.abs(x-activeView.w/2)<10 && Math.abs(y-activeView.h/2)<10) projectedShot=true;
+    return originalArc.call(this,x,y,radius,...args);
+  };
   g.render();
+  g.ctx.arc=originalArc;
+  check(projectedShot && hudText.includes('ON BEAT') && m.rhythm.shotSide===null,
+    'the firing cue projects the world-space aim point and lasts one render');
   g.ctx.fillText=fill;
   check(hudText.some(label=>label.includes('SCORE 0')) && ['AIR SPEED','ATTITUDE','HOSTILE','ALLY FTR','ALLY BMB','English sample']
     .every(label=>hudText.includes(label)) && !hudText.includes(m.call.pt),'English HUD and radio captions');
@@ -1262,6 +1391,8 @@ CONTROLS = r"""() => {
   key('keydown','KeyH');
   g.start(false);
   const m=g.mission;
+  check(m.rhythm instanceof RhythmFire,'combat starts in rhythm mode');
+  m.rhythm=null; // Exercise the physical input bindings independently of the beat.
   m.groups=[]; m.nextWave=1000;
   const first=stationLayout(innerWidth,innerHeight,false,m.side)[0];
   g.canvas.dispatchEvent(new PointerEvent('pointermove',{pointerType:'mouse',
@@ -1379,6 +1510,7 @@ CONTROLS = r"""() => {
     button.pressed=false;
     tick(125);
     if (index===6 || index===7) {
+      g.mission.rhythm=null;
       button.pressed=true;
       tick(125);
       check(g.mission.ammo<600,'trigger fires after release and new press '+index);
@@ -1552,7 +1684,13 @@ def main():
           g.render();
           return [g.canvas,g.hud].every(canvas=>canvas.width===Math.round(canvas.clientWidth*devicePixelRatio));
         }"""), 'WebGL and the HUD should render at the display pixel ratio'
-        mobile.evaluate("positionFiring.render=()=>{}; positionFiring.frame(0)")
+        mobile.evaluate("""() => {
+          const g=positionFiring;
+          g.render=()=>{};
+          g.mission.groups=[];
+          g.mission.nextWave=Infinity;
+          g.frame(0);
+        }""")
         mobile.tap('#touch-switch')
         assert mobile.evaluate('Boolean(positionFiring.mission.cross)')
         mobile.evaluate("for(let t=125;t<2200;t+=125)positionFiring.frame(t)")
@@ -1562,16 +1700,17 @@ def main():
             'type': 'touchStart', 'touchPoints': [{'x': box['x'] + box['width']/2, 'y': box['y'] + box['height']/2}]
         })
         mobile.evaluate('positionFiring.frame(2325)')
-        assert mobile.evaluate('positionFiring.mission.ammo < 600')
+        assert mobile.evaluate('positionFiring.touchFire && positionFiring.mission.ammo === 600')
         cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
         assert mobile.evaluate('!positionFiring.touchFire')
+        command = mobile.evaluate('positionFiring.mission.command')
         panel = mobile.evaluate("stationLayout(innerWidth,innerHeight,true,positionFiring.mission.side).find(p=>p.side===positionFiring.mission.side)")
         x, y = panel['x']+30, panel['y']+40
         cdp.send('Input.dispatchTouchEvent', {'type':'touchStart','touchPoints':[{'x':x,'y':y}]})
         cdp.send('Input.dispatchTouchEvent', {'type':'touchMove','touchPoints':[{'x':x+35,'y':y+9}]})
         cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
-        assert mobile.evaluate('positionFiring.mission.command[0] > 0')
-        print('Mobile touch aim, fire and crossing')
+        assert mobile.evaluate('positionFiring.mission.command') == command
+        print('Mobile automatic aim, touch fire and crossing')
         browser.close()
 
 

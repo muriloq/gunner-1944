@@ -4,13 +4,38 @@ Open [index.html](index.html) in your browser to play offline. It includes model
 
 | Action | Controls |
 |---|---|
-| Aim | Mouse with or without Pointer Lock, WASD, arrow keys, touch drag, or left stick |
-| Fire | Click, Space, the on-screen fire button, RT, or LT |
+| Aim | Automatic target tracking and station selection |
+| Start a burst on the beat | Press Space when the outer ring turns red. Mouse, touch fire, LT and RT also work. Hold to continue past two seconds |
 | Change stations | Click or tap a station panel, press 1–6, or use the gamepad shortcuts below. Press Q or the on-screen switch button to cycle |
 | Select by threat | Click the left stick (L3) for the closest enemy, or the right stick (R3) for the most enemies visible to a usable station |
 | Adjust the Sperry sight range | Mouse wheel or the `[` and `]` keys |
 | Run the AI demo | Press A in the hangar or on the mission-end screen, use the hangar button, or leave the hangar idle for 20 seconds |
 | Return to the hangar | Press H or use the button on the mission-end screen |
+
+### Rhythm gunnery
+
+In combat, the view automatically focuses on a station that can engage a nearby enemy. The turret uses the crew AI to track the contact and leads it using both aircraft's motion, gravity, and projectile drag. When several stations can engage the same contact, the current view has priority to reduce switching.
+
+The luminous outer ring contracts from green through yellow to red around the ballistic aim point. A thin line connects the aim point to the aircraft when the lead is visible. The prediction follows the fighter's current turn and climb and uses the projectile's drag and gravity simulation. **TAP NOW** appears in the last 120 ms before the beat. A fresh press in that interval queues a burst for the beat. The circles meet in a white flash when the first rounds leave the gun. A tap gives a two-second burst. Holding the trigger extends the burst until release. A missed beat restarts the ring at its distance-based radius.
+
+Ending a burst starts a cooldown of 0.40 s plus 0.60 s × the weapon's heat fraction, shared across player-operated posts. Ammunition limits, jams, overheating, and firing-arc locks can interrupt a burst. The demo and other crew positions continue to fire automatically.
+
+During a mission, supporting gunners fire shorter, less accurate bursts and pause longer between them than the demo crews. The player's automatic lead remains available at the active station.
+
+```text
+on each fixed simulation step:
+    track contacts with the crew AI and choose a station with a clear line
+    compute the active turret's lead from the target and muzzle velocities
+    while the weapon is ready, contract the outer ring toward the beat
+    accept one new trigger press in the final 120 ms before the beat
+    when the beat arrives:
+        if a press is queued:
+            align the gun to the current lead and start the burst
+            mark the overlap when the first rounds are fired
+        else restart the contraction
+    while firing, observe the gun's locks and continue for at least two seconds
+    after two seconds, stop on release and start cooldown
+```
 
 ### Gamepad station shortcuts
 
@@ -132,6 +157,8 @@ Between 5:16 and 5:21, the film shows a metal sight ring that moves with the Bro
 ## Scoring
 
 Each nonlethal hit from a gunner or escort earns 25 points, and each confirmed kill earns 100. Both are multiplied by the wave in which the enemy appeared. A killing shot earns the kill award. Losing a bomber wingman costs 200 points, and losing an escort fighter costs 100. The score can go negative. The HUD updates the total in flight, and the mission report itemizes hits, kills, and losses.
+
+Hit captions and kill calls follow the original shooter, including rounds that land after the player switches stations. Player kills can trigger “You got him!” Crew and escort kills use neutral radio calls.
 
 ## Flight profiles
 
