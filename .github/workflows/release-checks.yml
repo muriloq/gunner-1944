@@ -7,10 +7,10 @@ permissions:
 
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.10'
       - name: Check the tracked offline build and make the web build
@@ -32,7 +32,7 @@ jobs:
           mkdir -p dist/offline
           cp index.html docs/third-party-notices.html docs/COPYING-GPL-2.0 docs/release.md dist/offline/
           git archive --format=zip -o dist/source.zip HEAD .github assets build.py docs src tests tools README.md server.py B17G_Asset_Pack_v7.zip boeing-b-17f-cutaway-and-interior-views.webp
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: github.event_name == 'workflow_dispatch'
         with:
           name: gunner-1944-release-candidate
