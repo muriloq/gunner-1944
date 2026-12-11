@@ -1,6 +1,6 @@
 # B-17 Gunner 1944
 
-Open [index.html](index.html) in your browser to play offline, or run the Python server to use the shared leaderboard. Drag to rotate aircraft in the hangar and use the mouse wheel to zoom. The arrow keys select aircraft, **C** opens the cockpit, **L** cycles liveries, and **H** returns to the hangar. The mission starts at 5,150 m with the player's B‑17G leading a B‑24J and a second B‑17G, escorted by a P‑51D and a Spitfire F Mk IX.
+Open [index.html](index.html) to play offline. When the opening screen is ready, press Space or H, or click to enter the hangar. Run the Python development server to use the casual leaderboard. Drag to rotate aircraft in the hangar and use the mouse wheel to zoom. The arrow keys select aircraft, **C** opens the cockpit, **L** cycles liveries, **N** cycles bomber nose art, and **H** returns to the hangar. The mission starts at 5,150 m with the player's B‑17G leading a B‑24J and a second B‑17G, escorted by a P‑51D and a Spitfire F Mk IX.
 
 Use **Livery** to compare the reference-based paint schemes with the original model finishes. The P‑47D includes three named schemes. [Paint references and generation prompts](assets/liveries/README.md)
 
@@ -12,7 +12,7 @@ From the hangar, press **Space**, click or tap the aircraft view, or use **Start
 
 In combat, the view automatically focuses on a station that can engage a nearby enemy. The reticle tracks a visible contact before it is within firing range. Timing starts when the crew AI finds a clear line within range. The turret uses the crew AI to track the contact and leads it using both aircraft's motion, gravity, and projectile drag. When several stations can engage the same contact, the current view has priority to reduce switching.
 
-The luminous outer ring contracts from green through yellow to red around the ballistic aim point. A thin line connects the aim point to the aircraft when the lead is visible. The prediction follows the fighter's current turn and climb and uses the projectile's drag and gravity simulation. **TAP NOW** appears in the last 90 ms before the beat in the campaign. The tutorial and demo use a 120 ms cue. A fresh press in that interval queues a burst for the beat. The circles meet in a white flash when the first rounds leave the gun. A tap gives a two-second burst. Holding the trigger extends the burst until release. A missed beat restarts the ring at its distance-based radius. An early press sends a short volley wide and locks the trigger for one second.
+The luminous outer ring contracts from green through yellow to red around the ballistic aim point. A thin line connects the aim point to the aircraft when the lead is visible. The prediction follows the fighter's current turn and climb and uses the projectile's drag and gravity simulation. **TAP NOW** appears in the last 90 ms before the beat in the campaign. The tutorial and demo use a 120 ms cue. A fresh press in that interval queues a burst for the beat. The circles meet in a white flash when the first rounds leave the gun. A tap gives a two-second burst. Holding the trigger extends the burst until release. A missed beat restarts the ring at its distance-based radius. An early press sends one shot wide and locks the trigger for one second. If you keep holding through the penalty, the next red cue starts a burst.
 
 Ending a burst starts a cooldown of 0.40 s plus 0.60 s × the weapon's heat fraction, shared across player-operated posts. Ammunition limits, jams, overheating, and firing-arc locks can interrupt a burst. The demo and other crew positions continue to fire automatically.
 
@@ -23,7 +23,7 @@ on each fixed simulation step:
     track contacts with the crew AI and choose a station with a clear line
     compute the active turret's lead from the target and muzzle velocities
     while the weapon is ready, contract the outer ring toward the beat
-    accept one new trigger press in the final 90 ms before the beat in the campaign
+    queue a burst if the trigger is pressed or held in the final 90 ms before the beat in the campaign
     when the beat arrives:
         if a press is queued:
             align the gun to the current lead and start the burst
@@ -39,7 +39,7 @@ The reticle's triangles slide toward twelve and six as the tracked enemy nears a
 
 At the waist stations, the gunner can look along the fuselage between the 20° traverse stop and the 58° transfer threshold. The lower stop limits depression to 13° to keep the barrel above the sill. The game checks barrel clearance before each shot. A round that clears the window can still hit the aircraft. The window cutouts run from **Z = +0.05 to +1.25 m on starboard** and **−1.15 to +0.05 m on port**. Both GLBs share the origin used by the asset pack. The cabin datum is **game Z = 3.80 m − GLB Z**, with +Z pointing toward the nose.
 
-The **PT/EN** button changes the language of the hangar, HUD, mission-end screen, and radio captions. The game opens in English and remembers your selection. **VOICE** toggles spoken enemy sightings, kills from the player or the focused demo gunner, and bomb-release calls in both the campaign and the demo. The embedded English recordings pass through a 350–3,200 Hz radio filter with compression and saturation. Enemy contact calls report aircraft type, count, direction and altitude. Bearings alternate between clock positions, degrees relative to the nose, and terms such as port and starboard. Friendly contacts and losses use captions. The intercom still plays static and squelch clicks when speech is disabled or unavailable. The browser may require an interaction before playing audio in the automatic demo.
+The **PT/EN** button changes the language of the hangar, HUD, mission-end screen, and radio captions. The game opens in English and remembers your selection. **VOICE** toggles spoken enemy sightings, kills from the player or the focused demo gunner, and bomb-release calls in both the campaign and the demo. The embedded English recordings pass through a 350–3,200 Hz radio filter with compression and saturation. Enemy contact calls report aircraft type, count, direction and altitude. Bearings alternate between clock positions, degrees relative to the nose, and terms such as port and starboard. Friendly contacts and losses use captions. The browser may require an interaction before playing audio in the automatic demo.
 
 The radar centers on the B‑17 with its nose at the top. The rings show horizontal distance out to 1 km. Each contact's stem rises or falls with its relative altitude. Near formation level, the vertical scale magnifies altitude differences about fourfold. The scale compresses larger differences to fit the display. Diamonds, chevrons, and wing silhouettes distinguish hostiles, friendly fighters, and friendly bombers.
 
@@ -82,7 +82,7 @@ Rounds leave the muzzle and inherit the aircraft's velocity, including its verti
 
 ### Visual references for the gun stations
 
-The [reference gallery](docs/turret-references.html) contains 13 expandable images of the waist Brownings, Bendix, Cheyenne, and the upper and ball Sperry turrets. It works offline and includes source links and credits.
+The [reference gallery](docs/turret-references.html) includes expandable illustrations and links to the source photographs of the waist Brownings, Bendix, Cheyenne, and the upper and ball Sperry turrets.
 
 #### Wartime aerial gunnery films on YouTube
 
@@ -159,7 +159,7 @@ Each nonlethal hit from a gunner or escort earns 25 points. In the campaign, onl
 
 Hit captions and kill credit follow the original shooter, including rounds that land after the player switches stations. The player or focused demo gunner earns an extra **50 points × the target's spawn wave** for each additional fighter destroyed in the same burst or within **1.25 seconds** of their previous kill. The radio reports the final count and the mission summary itemizes the bonus.
 
-At the end of a campaign run, enter a name with your keyboard or use the on-screen keyboard. The server saves the score and final wave. **Top 10** displays the best result for each name, ordered by score, then final wave and earliest submission. The development server stores the results in SQLite and accepts the score reported by the game client.
+At the end of a campaign run, enter a name with your keyboard or use the on-screen keyboard. The server saves the score and final wave. **Top 10** displays the best result for each name, ordered by score, then final wave and earliest submission. The development server stores self-reported results in SQLite. The public static build omits the shared scoreboard.
 
 ## Campaign stages
 
@@ -167,7 +167,7 @@ Campaign waves can overlap after 20 seconds, and enemy rounds that hit the playe
 
 The [bombing references](docs/bombing.md) document the crew calls, the loads used by each bomber, and the wartime photos shown during release.
 
-After every tenth wave, the surviving bombers make a flyby and release their bombs. Each release caption identifies the bomber by a name drawn from wartime records. The demo returns to the hangar after the last “bombs away” call. [B-17G Shoo Shoo Shoo Baby](https://www.nationalmuseum.af.mil/Upcoming/Photos/igphoto/2000554570/) · [447th Bomb Group roster](https://447bombgroup.org/aircraft/aclist_1.html) · [Nine-O-Nine](https://en.wikipedia.org/wiki/Nine-O-Nine) · [War Goddess](https://www.b24.net/2ndADA-Newsletters/1975-Mar.pdf#page=3) · [Ronnie](https://www.b24.net/2ndADA-Newsletters/2004-Spring.pdf#page=12)
+After every tenth wave, the surviving bombers make a flyby and release their bombs. Each release caption identifies the aircraft by its documented wartime or restoration name. The demo returns to the hangar after the last “bombs away” call. [B-17G Shoo Shoo Shoo Baby](https://www.nationalmuseum.af.mil/Upcoming/Photos/igphoto/2000554570/) · [447th Bomb Group roster](https://447bombgroup.org/aircraft/aclist_1.html) · [Nine-O-Nine](https://en.wikipedia.org/wiki/Nine-O-Nine) · [War Goddess](https://www.b24.net/2ndADA-Newsletters/1975-Mar.pdf#page=3) · [Ronnie](https://www.b24.net/2ndADA-Newsletters/2004-Spring.pdf#page=12)
 
 The release camera moves to the painted side of the bomber. Its crew card shows the aircraft name, serial, unit and the matching nose-art photograph, recreation or lettering. The same art is painted onto the 3D model, along with tail markings. [Nose-art gallery and credits](assets/bombers/nose-art/README.md)
 
@@ -206,6 +206,8 @@ The top, side, and attitude views plot enemy impacts on the B‑17. The markers 
 Radio dialogue references include the [303rd Bomb Group](https://www.303rdbg.com/hanl/1991-03.pdf#page=7) and [Charles Getty's oral history](https://oralhistory.sas.rutgers.edu/images/PDFs/getty_charles.pdf#page=42).
 
 ## Build and test
+
+See the [release guide](docs/release.md) for the cacheable static build and the [third-party notices](docs/third-party-notices.html) for release credits.
 
 ```sh
 python3 build.py

@@ -55,7 +55,9 @@ def test_browser(browser, root):
     page.on('pageerror', lambda error: errors.append(str(error)))
     page.add_init_script('window.requestAnimationFrame = () => 0')
     page.goto(root + '/?verify&seed=777')
-    page.wait_for_function("positionFiring.sound.musicTrack==='usaf-blue' && positionFiring.sound.music.duration>30")
+    page.wait_for_function("positionFiring.openingReady", polling=100)
+    page.keyboard.press('h')
+    page.wait_for_function("positionFiring.sound.musicTrack==='usaf-blue' && positionFiring.sound.music.duration>30", polling=100)
     page.click('#btn-history')
     history = page.get_by_role('dialog', name='History')
     for link in history.get_by_role('link').all():
@@ -68,6 +70,7 @@ def test_browser(browser, root):
     gallery.close()
     page.keyboard.press('Escape')
     page.click('[data-score-board]:visible')
+    page.get_by_text('Community scores are self-reported.').wait_for()
     page.get_by_text('No scores yet.').wait_for()
     page.keyboard.press('Escape')
     page.evaluate("""() => {

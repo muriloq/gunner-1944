@@ -1,7 +1,8 @@
 class Leaderboard {
   constructor(language) {
     this.language=language;
-    this.hosted=['http:','https:'].includes(location.protocol);
+    const staticBuild=typeof STATIC_HOST!=='undefined' && STATIC_HOST;
+    this.hosted=!staticBuild && ['http:','https:'].includes(location.protocol);
     this.dialog=$('score-board');
     this.form=$('score-form');
     this.name=$('player-name');

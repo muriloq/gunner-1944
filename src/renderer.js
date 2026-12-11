@@ -1,5 +1,10 @@
 const $ = id => document.getElementById(id);
-const unpack = data => Uint8Array.from(atob(data), byte => byte.charCodeAt(0));
+function unpack(data) {
+  if (Uint8Array.fromBase64) return Uint8Array.fromBase64(data);
+  const binary=atob(data), bytes=new Uint8Array(binary.length);
+  for (let i=0;i<bytes.length;i++) bytes[i]=binary.charCodeAt(i);
+  return bytes;
+}
 
 function solarLighting(hour) {
   // Stylized mid-latitude arc. East is +X and north is +Z.
@@ -196,6 +201,8 @@ class V7Renderer {
         } else if ((paint==5 || (hangarView && paint==6)) && (!surfaced || hangarView)) c = vec3(.62,.65,.64);
         else if (paint==7) {
           c=mix(vec3(.38,.38,.23),vec3(.55,.55,.50),smoothstep(.04,.71,-localNormal.y));
+        } else if (paint==8) {
+          c=mix(vec3(.82,.62,.44),vec3(.62,.63,.61),smoothstep(.04,.71,-localNormal.y));
         }
         vec4 sampleColor = textured ? texture2D(tex,UV) : vec4(1.0);
         c *= sampleColor.rgb;
@@ -320,6 +327,8 @@ class V7Renderer {
     this.finishTextures = Object.fromEntries(Array.from(new Set(Object.values(finishes).map(f=>f.map)),
       name=>[name,this.finishTexture(name)]));
     this.assets = {};
+    this.sharedTextures = new Map();
+    this.textureReady = [];
     this.liveryMaps = new Map();
     this.surfaceLiveries = new Map();
     this.decal = this.labelTexture();
@@ -448,25 +457,8 @@ class V7Renderer {
       const Type = a.componentType===5123 ? Uint16Array : Float32Array;
       return new Type(bytes.buffer,binary+(view.byteOffset || 0)+(a.byteOffset || 0),a.count*size);
     };
-    const textures = doc.textures.map(({source,sampler}) => {
-      const im=doc.images[source], repeat=doc.samplers?.[sampler]?.wrapS===10497 && sampler!==undefined;
-      const texture = this.texture(), image = new Image(), v = doc.bufferViews[im.bufferView];
-      const url = URL.createObjectURL(new Blob([bytes.subarray(binary+v.byteOffset,binary+v.byteOffset+v.byteLength)],{type:im.mimeType}));
-      image.onload = () => {
-        this.upload(texture,image);
-        if (repeat && (image.width & (image.width-1))===0 && (image.height & (image.height-1))===0) {
-          const gl=this.gl;
-          gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);
-          gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.REPEAT);
-          gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
-          gl.generateMipmap(gl.TEXTURE_2D);
-        }
-        URL.revokeObjectURL(url);
-      };
-      image.onerror = () => URL.revokeObjectURL(url);
-      image.src = url;
-      return texture;
-    });
+    const textures=doc.textures.map(({source,sampler})=>
+      this.sharedModelTexture(doc.images[source].uri,doc.samplers?.[sampler]?.wrapS===10497));
     const meshes = doc.meshes.map(mesh => mesh.primitives.map(primitive => {
       const a = primitive.attributes, m = doc.materials[primitive.material], pbr = m.pbrMetallicRoughness;
       const textureIndex = pbr.baseColorTexture?.index;
@@ -543,19 +535,56 @@ class V7Renderer {
       count: items.reduce((n,i) => n+i.mesh.count/3,0)};
   }
 
+  loadImage(url,upload) {
+    const image=new Image();
+    this.textureReady.push(new Promise(resolve=>{
+      image.onload=()=>{
+        if (this.retired) { resolve(null); return; }
+        try { upload(image); }
+        catch (error) { resolve(error); return; }
+        resolve(null);
+      };
+      image.onerror=()=>resolve(new Error('A texture could not be decoded.'));
+      image.src=url;
+    }));
+  }
+
+  sharedModelTexture(uri,repeat) {
+    const key=uri+(repeat?':repeat':':clamp');
+    if (this.sharedTextures.has(key)) return this.sharedTextures.get(key);
+    const [mime,data]=MODEL_IMAGES[Number(uri.slice('gunner-image:'.length))];
+    const texture=this.texture();
+    this.sharedTextures.set(key,texture);
+    this.loadImage('data:'+mime+';base64,'+data,image=>{
+      this.upload(texture,image);
+      if (repeat && (image.width & (image.width-1))===0 && (image.height & (image.height-1))===0) {
+        const gl=this.gl;
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.REPEAT);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+        gl.generateMipmap(gl.TEXTURE_2D);
+      }
+    });
+    return texture;
+  }
+
+  async waitForTextures() {
+    const errors=await Promise.all(this.textureReady);
+    const failure=errors.find(Boolean);
+    if (failure) throw failure;
+  }
+
   liveryTextures(key) {
     const livery=P47_LIVERIES[key];
     if (!livery) return null;
     if (!this.liveryMaps.has(key)) {
       const maps={};
       for (const [name,data] of Object.entries(livery.textures)) {
-        const image=new Image();
         const texture=this.texture();
-        image.onload=()=>{
+        this.loadImage('data:image/jpeg;base64,'+data,image=>{
           this.upload(texture,image);
           maps[name]=texture;
-        };
-        image.src=`data:image/jpeg;base64,${data}`;
+        });
       }
       this.liveryMaps.set(key,maps);
     }
@@ -564,11 +593,11 @@ class V7Renderer {
 
   surfaceLivery(key,paint) {
     const livery=AIRFRAME_LIVERIES[key];
-    if (!livery) return null;
+    if (!livery || (livery.bomber && paint===8)) return null;
     if (!this.surfaceLiveries.has(key)) {
-      const texture=this.texture(), image=new Image();
+      const texture=this.texture();
       this.surfaceLiveries.set(key,{painted:null,unpainted:null});
-      image.onload=()=>{
+      this.loadImage('data:image/jpeg;base64,'+livery.texture,image=>{
         this.upload(texture,image);
         const gl=this.gl;
         gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
@@ -576,8 +605,7 @@ class V7Renderer {
         const painted={texture,lower:livery.lower,strength:livery.strength,scale:livery.scale,metal:false};
         const unpainted={...painted,strength:.42,metal:true};
         this.surfaceLiveries.set(key,{painted,unpainted});
-      };
-      image.src=`data:image/jpeg;base64,${livery.texture}`;
+      });
     }
     const coats=this.surfaceLiveries.get(key);
     return livery.bomber && paint!==7?coats.unpainted:coats.painted;
@@ -615,7 +643,7 @@ class V7Renderer {
           surface=name==='Exterior_fuselage'?(metal?'fuselageMetal':'fuselagePaint'):
             (metal?'airframeMetal':'airframePaint');
         }
-        const scheme=mesh.material.airframe && (!mesh.material.authoredPaint || paint===7)?paint:0;
+        const scheme=mesh.material.airframe && (!mesh.material.authoredPaint || paint===7 || paint===8)?paint:0;
         const texture=mesh.material.authoredPaint ? liveryMaps?.[mesh.material.textureName] : undefined;
         const exteriorPaint=mesh.material.airframe && !/prop|rotor|blade|spinner/i.test(name);
         this.queue(mesh,multiply(root,matrix),scheme,surface,texture,exteriorPaint?coat:null);
@@ -655,7 +683,8 @@ class V7Renderer {
 
   begin(eye, forward, up, crt, time, hangar, panel=null, reuseScene=false,cloudEye=eye,lighting=DAYLIGHT) {
     const gl = this.gl, c = this.canvas;
-    const dpr = window.devicePixelRatio || 1;
+    const dpr = Math.min(window.devicePixelRatio || 1,2,
+      Math.sqrt(3000000/Math.max(1,c.clientWidth*c.clientHeight)));
     const w = Math.max(1,Math.round(c.clientWidth*dpr)), h = Math.max(1,Math.round(c.clientHeight*dpr));
     if (c.width !== w || c.height !== h) { c.width=w; c.height=h; }
     if (!reuseScene) { this.opaque = []; this.alpha = []; this.contactMark = 0; }

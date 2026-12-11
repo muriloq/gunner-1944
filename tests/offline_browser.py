@@ -415,11 +415,18 @@ CORE = r"""() => {
     bounced ||= falling && shell.velocity[1]>.05;
   }
   check(beltPhase(station)===1 && bounced && deck().length===1,'belt settles and ejected case bounces');
+  const shotSteps=Math.round(.25/STEP);
   for(let round=0;round<9;round++) {
+    const fired=station.belt;
     brass.trigger(true);
-    for(let i=0;i<10;i++) brass.advanceGun(STEP,false);
+    check(station.belt===fired+1,'the turret fires when the 250 ms interval expires');
+    if (round===8) break;
+    for(let i=1;i<shotSteps;i++) brass.advanceGun(STEP,false);
+    brass.trigger(true);
+    check(station.belt===fired+1,'the turret cannot fire one step before the 250 ms interval');
+    brass.advanceGun(STEP,false);
   }
-  check(station.cases.length>=9 && deck().length===station.cases.length,'full burst keeps every case visible');
+  check(station.cases.length===5 && deck().length===station.cases.length,'full burst keeps recent cases visible');
   brass.beginCross(false);
   for(let i=0;i<94;i++) brass.advanceGun(STEP,false);
   check(deck().length>0 && !otherStation.cases.length,'brass remains visible in the cabin during the crossing');
@@ -1067,9 +1074,10 @@ CORE = r"""() => {
   check(beat(true) && rhythm.offBeat && !rhythm.overlap,'an early press schedules a wide shot');
   rhythm.penalize(beatTime);
   check(!beat(true) && rhythm.cooling,'an early shot blocks another shot');
+  beat(false);
   beatTime=rhythm.readyAt;
   for(let i=0;i<155;i++)
-    check(!beat(true) && !rhythm.overlap && rhythm.radius>1,'held trigger misses and the rings stay apart');
+    check(!beat(false) && !rhythm.overlap && rhythm.radius>1,'without a trigger press the rings stay apart');
   check(rhythm.progress<.2,'a missed beat resets the contraction');
   beat(false);
   for(let i=0;i<140 && rhythm.remaining>.12;i++) beat(false);
@@ -1122,13 +1130,37 @@ CORE = r"""() => {
   for(let i=0;i<240;i++) takeBeat(true);
   const ammoAtTwoSeconds=rhythmGun.ammo;
   for(let i=0;i<60;i++) takeBeat(true);
-  check(rhythmMission.rhythm.bursting && ammoAtTwoSeconds<=MAX_AMMO-24 &&
+  check(rhythmMission.rhythm.bursting && ammoAtTwoSeconds<=MAX_AMMO-Math.floor(2/SHOT_INTERVAL) &&
     rhythmGun.ammo<ammoAtTwoSeconds,'keeping the trigger held extends the burst past two seconds');
   const ammoAtRelease=rhythmGun.ammo;
   takeBeat(false);
   for(let i=0;i<60;i++) takeBeat(false);
   check(rhythmGun.ammo===ammoAtRelease && !rhythmMission.rhythm.bursting,'releasing a sustained burst stops firing');
   check(rhythmMission.telemetry.playerHits>0,'the timed burst hits the turning aircraft');
+
+  const holdTrial=jam=>{
+    const mission=new Mission(c,sounds,122,CAMPAIGN_RULES);
+    const gun=mission.guns[1];
+    mission.rhythm=new RhythmFire(CAMPAIGN_RULES.tapWindow);
+    mission.updateFlight=()=>{};
+    mission.groups=[];
+    mission.crewInput=side=>side===1?nearBeat:false;
+    mission.jamRandom=()=>jam && gun.heat>.45?.003:1;
+    mission.tick(STEP,false,false);
+    mission.tick(STEP,true,false);
+    check(gun.belt===1 && mission.time<mission.rhythm.earlyUntil,'early hold takes the off-beat penalty once');
+    while (mission.time<mission.rhythm.earlyUntil-STEP) mission.tick(STEP,true,false);
+    check(gun.belt===1,'holding through the penalty does not fire another shot early');
+    while (mission.time<12 && !gun.jam && !gun.overheated) mission.tick(STEP,true,false);
+    check(gun.belt>4 && (jam?gun.jam==='release':gun.overheated),
+      'the same uninterrupted hold starts a full burst, then reaches the gun lock');
+    const belt=gun.belt;
+    for (let i=0;i<120;i++) mission.tick(STEP,true,false);
+    check(gun.belt===belt && mission.side===1 && !mission.rhythm.bursting,
+      'holding after the lock stops the burst and leaves the affected gun in focus');
+  };
+  holdTrial(false);
+  holdTrial(true);
 
   const lessonMission=new GunneryTutorial(c,sounds), lessons=new Set();
   let trackedBeforeRange=false, penaltyAmmo=null;
@@ -1258,16 +1290,20 @@ CORE = r"""() => {
   check(campaign.escorts.filter(plane=>plane.key==='P47D').length>=2 &&
     campaign.escorts.filter(plane=>plane.key==='P38J').length>=2,
     'both added escort types become more frequent in the larger formations');
-  const liveries=new Set();
+  const liveries=new Set(), bomberIds=new Set();
   for (let stage=2;stage<=12;stage++) {
     campaign.stage=stage;
     campaign.formSquadron();
     for (const plane of campaign.escorts.filter(plane=>plane.key==='P47D')) liveries.add(plane.livery);
+    for (const plane of campaign.wingmen) bomberIds.add(plane.callsign[0]);
   }
   check(P47_LIVERY_ORDER.every(name=>liveries.has(name) && Object.keys(P47_LIVERIES[name].textures).length===3),
     'later stages rotate through all three documented Thunderbolt liveries');
   check([campaign.player,...campaign.wingmen].every(plane=>BOMBER_MARKINGS[plane.callsign[0]]),
     'every bomber has a documented identity and painted markings');
+  check(['memphis','journey','alice','classy','strawberry','witchcraft'].every(id=>bomberIds.has(id) &&
+    g.bomberMarkings.portraits[id]?.naturalWidth && g.bomberMarkings.decals[id]?.naturalWidth &&
+    RADIO_VOICES['bomber-'+id]),'new bomber identities rotate with their portraits, decals and offline radio');
   for (const [stage,wave,key] of [[1,6,'ME410'],[2,3,'FW190D9'],[2,4,'ME163']]) {
     campaign.stage=stage; campaign.wave=(stage-1)*10+wave-1;
     campaign.groups=[]; campaign.radio=[]; campaign.spawnWave();
@@ -1746,6 +1782,7 @@ CORE = r"""() => {
 CONTROLS = r"""() => {
   const g=positionFiring;
   const check=(ok,message)=>{if(!ok)throw Error(message);};
+  const renderHangar=g.render.bind(g);
   let now=0;
   g.render=()=>{}; // The core run already exercises WebGL, this drives synthetic wall time.
   const tick=ms=>{now+=ms;g.frame(now);};
@@ -1774,7 +1811,16 @@ CONTROLS = r"""() => {
   check(g.key==='BF109','right arrow selects the next hangar model');
   key('keydown','ArrowUp'); key('keydown','ArrowLeft');
   check(g.key==='B24J','previous arrows wrap through hangar models');
+  key('keydown','KeyN');
+  check(g.hangarMarking()[0]==='classy' && $('btn-nose-art').textContent.includes('Classy Chassy'),
+    'N cycles the bomber nose art and labels the selected aircraft');
+  $('btn-nose-art').click();
+  renderHangar();
+  const witchcraft=g.bomberMarkings.get('B24J','witchcraft');
+  check(g.hangarMarking()[0]==='witchcraft' && g.renderer.alpha.some(item=>witchcraft.meshes.includes(item.mesh)),
+    'the nose art button applies the selected markings to the hangar model');
   key('keydown','ArrowDown');
+  check($('btn-nose-art').hidden,'the nose art control is available only for bombers');
   const livery=g.hangarLivery();
   key('keydown','KeyC'); key('keydown','KeyL');
   check(g.key==='FW190' && g.cockpitOrbit && g.hangarLivery()!==livery,'C and L use the hangar controls');
@@ -1839,7 +1885,7 @@ CONTROLS = r"""() => {
   check(m.ammo<previousAmmo,'LT');
   const afterLeft=m.ammo;
   buttons[6].value=0; buttons[7].pressed=true;
-  tick(125);
+  tick(SHOT_INTERVAL*1000);
   check(m.ammo<afterLeft,'RT');
   device.connected=false;
   const afterRight=m.ammo;
@@ -1938,14 +1984,14 @@ CONTROLS = r"""() => {
     throw Error('Browser speech should not be used for radio');
   }});
   const sound=new SoundEngine();
-  let clicks=0;
-  sound.playRadioSquelch=()=>{clicks++;};
+  sound.createNoiseBuffer=()=>{throw Error('The radio should never generate static');};
+  sound.init();
   $('voice-control').click();
   check(!g.sound.voice && $('voice-control').textContent==='VOZ: DESL.','voice button');
   sound.setVoice(false);
-  sound.radioCall('You got him!',{clips:['kill-1']});
-  check(clicks===1,'voice off keeps radio clicks');
+  check(sound.radioCall('You got him!',{clips:['kill-1']})===0,'voice off skips radio playback');
   sound.endRadio();
+  sound.ctx.close();
   return 'hangar, demo timers, keyboard, mouse, gamepad, restart and radio';
 }"""
 
@@ -1965,7 +2011,27 @@ def main():
         page.on('pageerror', lambda error: errors.append(str(error)))
         page.on('request', lambda request: requests.append(request.url) if request.url.startswith(('http:', 'https:')) else None)
         page.add_init_script('window.requestAnimationFrame = () => 0')
+        page.add_init_script("""(() => {
+          const decode=HTMLImageElement.prototype.decode;
+          const pending=new Promise(resolve=>{ window.releaseOpeningArt=resolve; });
+          HTMLImageElement.prototype.decode=function() {
+            return this.id==='opening-art'?pending.then(()=>decode.call(this)):decode.call(this);
+          };
+        })()""")
         page.goto(game_url)
+        page.get_by_role('heading', name='B-17G Gunner', exact=True).wait_for()
+        caption = page.locator('#opening-screen figcaption')
+        assert 'Sentimental Journey' in caption.inner_text()
+        assert caption.get_by_role('link', name='Frank Schulenburg').get_attribute('href').endswith('B-17_Sentimental_Journey_nose_art-6180.jpg')
+        assert caption.get_by_role('link', name='CC BY-SA 4.0').get_attribute('href') == 'https://creativecommons.org/licenses/by-sa/4.0/'
+        page.keyboard.press('Space')
+        page.locator('#opening-title').click()
+        assert page.evaluate("positionFiring.state === 'opening' && !positionFiring.openingReady")
+        page.evaluate('window.releaseOpeningArt()')
+        page.wait_for_function("positionFiring.openingReady", polling=100)
+        assert page.evaluate("$('opening-art').naturalWidth > 0 && Object.keys(positionFiring.renderer.assets).length === Object.keys(V7_MODELS).length")
+        page.keyboard.press('Space')
+        assert page.evaluate("positionFiring.state === 'hangar'")
         print(json.dumps(page.evaluate(CORE), indent=2))
         page.evaluate('positionFiring.hangar()')
         original_language = page.locator('html').get_attribute('lang')
@@ -2151,10 +2217,11 @@ def main():
             sound.master = sound.ctx.createGain();
             sound.master.connect(sound.ctx.destination);
             sound.setVoice(enabled);
-            sound.playRadioSquelch = () => {};
             sound.playFrameBlock = () => {};
             const duration=sound.radioCall('Test call',options);
             const samples = (await sound.ctx.startRendering()).getChannelData(0);
+            const quiet = enabled ? samples.subarray(0,4800) : samples;
+            if (quiet.some(value=>value!==0)) throw Error('Unexpected radio audio outside a recording');
             if (enabled && options.clips) {
               let offset=.10;
               for (const key of options.clips) {
@@ -2192,6 +2259,7 @@ def main():
                                   viewport={'width': 390, 'height': 844})
         mobile.add_init_script('window.requestAnimationFrame = () => 0')
         mobile.goto(game_url)
+        mobile.tap('#btn-opening')
         mobile.tap('#btn-history')
         mobile.get_by_role('dialog', name='History').get_by_role('button', name='CLOSE').tap()
         assert mobile.evaluate("positionFiring.state === 'hangar'")

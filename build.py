@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Build the offline game from the supplied v7 archive and the sources in src."""
 import base64
+import argparse
+import hashlib
 from collections import defaultdict
 import json
 import math
@@ -9,6 +11,7 @@ import struct
 import zipfile
 
 from tools.history import history_page
+from tools.pack_models import pack_models
 
 ROOT = Path(__file__).resolve().parent
 WAIST_ORIGIN = 3.8  # Native model Z at the waist datum, in meters
@@ -394,7 +397,7 @@ def geometry(obj, exterior):
                 stations=stations, waistOrigin=WAIST_ORIGIN)
 
 
-def main():
+def main(web_dir=None, check=False):
     source = ROOT / 'src'
     with zipfile.ZipFile(ROOT / 'B17G_Asset_Pack_v7.zip') as package:
         models = {key: base64.b64encode(package.read(f'models/{stem}.glb')).decode()
@@ -409,18 +412,20 @@ def main():
     liberator = (ROOT / 'assets/bombers/b24j-exterior.glb').read_bytes()
     models['B24J'] = base64.b64encode(liberator).decode()
     models['BOMB_500'] = base64.b64encode((ROOT / 'assets/bomb-run/bomb-500.glb').read_bytes()).decode()
+    models, images = pack_models(models)
     scripts = ['math.js', 'aircraft.js', 'audio.js', 'materials.js', 'renderer.js', 'cabin.js', 'flight-instruments.js', 'mission.js', 'bomber-markings.js',
                'ui.js', 'instruments.js', 'radar.js', 'leaderboard.js', 'game.js']
-    declarations = f'const V7_MODELS = {json.dumps(models)};\nconst V7_CABIN = {json.dumps(cabin)};'
+    art_models = f'const V7_MODELS = {json.dumps(models)};\nconst V7_CABIN = {json.dumps(cabin)};'
+    art_models += f'\nconst MODEL_IMAGES = {json.dumps(images)};'
     radio = json.loads((source / 'radio-voices.json').read_text(encoding='utf-8'))
     radio.update(json.loads((source / 'stage-voices.json').read_text(encoding='utf-8')))
     radio.update(json.loads((source / 'multikill-voices.json').read_text(encoding='utf-8')))
     for kind in ('overheat', 'jam'):
         radio[kind] = base64.b64encode((source / f'{kind}-voice.pcm').read_bytes()).decode()
-    declarations += f'\nconst RADIO_VOICES = {json.dumps(radio)};'
+    voice = f'const RADIO_VOICES = {json.dumps(radio)};'
     photos = {key: base64.b64encode((ROOT / 'assets/bomb-run' / name).read_bytes()).decode()
               for key, name in [('B17G', 'b17-release.jpg'), ('B24J', 'b24-release.jpg')]}
-    declarations += f'\nconst BOMB_RUN_PHOTOS = {json.dumps(photos)};'
+    declarations = f'const BOMB_RUN_PHOTOS = {json.dumps(photos)};'
     art = ROOT/'assets/bombers/nose-art'
     markings = json.loads((art/'roster.json').read_text(encoding='utf-8'))
     for name, row in markings.items():
@@ -445,17 +450,54 @@ def main():
     declarations += f'\nconst AIRFRAME_LIVERIES = {json.dumps(liveries)};'
     music = ROOT / 'assets' / 'music'
     soundtrack = {path.stem:base64.b64encode(path.read_bytes()).decode() for path in sorted(music.glob('*.mp3'))}
-    declarations += f'\nconst SOUNDTRACKS = {json.dumps(soundtrack)};'
+    music_tracks = f'const SOUNDTRACKS = {json.dumps(soundtrack)};'
     # Keep the gallery's own script tags inside the generated JavaScript string.
     reference_page = json.dumps(history_page(ROOT), ensure_ascii=False).replace('<', r'\u003c')
     declarations += f'\nconst HISTORY_PAGE = {reference_page};'
     contents = '\n\n'.join((source / name).read_text(encoding='utf-8') for name in scripts)
-    page = (source / 'page.html').read_text(encoding='utf-8')
-    (ROOT / 'index.html').write_text(
-        page + f'<script>\n"use strict";\n{declarations}\n{contents}\n</script>\n</body>\n</html>\n',
-        encoding='utf-8',
-    )
+    credits = (ROOT / 'docs/third-party-notices.html').read_text(encoding='utf-8')
+    declarations += '\nconst RELEASE_CREDITS = ' + json.dumps(credits).replace('<', r'\u003c') + ';'
+    opening_art = base64.b64encode((ROOT / 'assets/opening/sentimental-journey.jpg').read_bytes()).decode()
+    page = (source / 'page.html').read_text(encoding='utf-8').replace('__OPENING_ART__', opening_art)
+    sections = {'models': art_models, 'voice': voice, 'music': music_tracks, 'history': declarations}
+    if web_dir is not None:
+        publish_web(web_dir, page, sections, contents)
+        return
+    data = '\n'.join(sections.values())
+    output = (page + f'<script>\n"use strict";\n{data}\n{contents}\n</script>\n</body>\n</html>\n').encode()
+    if len(output) >= 100 * 2**20:
+        raise SystemExit(f'Standalone build exceeds its 100 MiB budget ({len(output):,} bytes)')
+    index = ROOT / 'index.html'
+    if check:
+        if not index.is_file() or index.read_bytes() != output:
+            raise SystemExit('index.html differs from the reproducible build. Run python3 build.py.')
+        print(f'Standalone build verified ({len(output):,} bytes)')
+    else:
+        index.write_bytes(output)
+
+
+def publish_web(destination, page, sections, contents):
+    destination.mkdir(parents=True, exist_ok=True)
+    files = {
+        **sections,
+        'game': 'const STATIC_HOST = true;\n' + contents,
+    }
+    tags = []
+    for key, script in files.items():
+        data = ('"use strict";\n' + script).encode()
+        digest = hashlib.sha256(data).hexdigest()[:16]
+        name = f'{key}-{digest}.js'
+        (destination / name).write_bytes(data)
+        tags.append(f'<script defer src="./{name}"></script>')
+    # Deferred scripts execute in document order after the cover markup is available.
+    page = page.replace('</head>', '\n'.join(tags) + '\n</head>', 1)
+    (destination / 'index.html').write_text(page + '\n</body>\n</html>\n', encoding='utf-8')
 
 
 if __name__ == '__main__':
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--web-dir', type=Path, help='write a cacheable static web build to this directory')
+    mode.add_argument('--check', action='store_true', help='verify the tracked standalone build and its size')
+    options = parser.parse_args()
+    main(options.web_dir, options.check)

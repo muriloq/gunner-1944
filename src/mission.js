@@ -2,7 +2,7 @@ const MISSION_ALTITUDE = 5150;
 const G = 9.80665;
 const STEP = 1/120;
 const MAX_AMMO = 600;
-const HEAT_PER_SHOT = .024;
+const HEAT_PER_SHOT = .288*SHOT_INTERVAL;
 const HEAT_LOSS_PER_SECOND = .105;
 const HEAT_READY = .38;
 const OVERHEAT_LOCK = 'LOCK · OVERHEAT';
@@ -27,12 +27,12 @@ const MISSION_START_HOUR = 6, STAGE_HOURS = 2, STAGE_TIME_LAPSE = 2.5;
 const STATION_DWELL = 2;
 const BOMBER_SCORE_BONUS = 200, ESCORT_SCORE_BONUS = 100;
 const BOMBER_REPAIR_RATE = 10, ESCORT_REPAIR_RATE = 5, REPAIR_CAP = 50;
+const bomberCallsign = id => [id,BOMBER_MARKINGS[id].name];
 const FORTRESS_CALLSIGNS = [
-  ['shoo','Shoo Shoo Shoo Baby'], ['lace',"A Bit o’ Lace"], ['virginia','Virginia Lee II'],
-  ['skippy','L’il Skippy'], ['sandusky','Sandusky Jo'], ['jeanie','TNT Jeanie'],
-  ['youth','Miss Spent Youth'], ['jersey','Jersey Bounce II']
-];
-const LIBERATOR_CALLSIGNS = [['war','War Goddess'],['ronnie','Ronnie']];
+  'shoo','lace','virginia','memphis','skippy','sandusky','alice','jeanie','youth','journey','jersey'
+].map(bomberCallsign);
+const LIBERATOR_CALLSIGNS = ['war','classy','witchcraft','strawberry','ronnie'].map(bomberCallsign);
+const BOMBER_HANGAR_ROSTER = {B17G:[bomberCallsign('nine'),...FORTRESS_CALLSIGNS],B24J:LIBERATOR_CALLSIGNS};
 const BOMB_LOADS = {B17G:12,B24J:8}; // Documented examples of 500 lb loads, not capacity limits.
 const DEMO_RULES = Object.freeze({waveInterval:25,enemyImpact:4,tapWindow:.12,scoreAIKills:true});
 const CAMPAIGN_RULES = Object.freeze({waveInterval:20,enemyImpact:5,tapWindow:.09});
@@ -368,7 +368,7 @@ class RhythmFire {
     this.angles=aim.angles;
     this.marker=aim.marker;
     this.offBeat=pressed && !paused && !this.cue;
-    if ((pressed || automatic) && this.cue) this.queued=true;
+    if ((wantsFire || automatic) && this.cue) this.queued=true;
     this.overlap=this.progress===1 && this.queued;
     if (this.progress===1 && !this.overlap) {
       this.progress=0;
@@ -418,7 +418,7 @@ class Mission {
         target:null,pending:null,burst:0,rest:.2,error:[0,0]}}]));
     this.triggerHeld=false; this.bullets=[]; this.tracerRemnants=[]; this.effects=[]; this.groups=[]; this.sequence=0;
     this.player=aircraft('player','B17G',[0,MISSION_ALTITUDE,0],0,86);
-    this.player.callsign=['nine','Nine-O-Nine'];
+    this.player.callsign=BOMBER_HANGAR_ROSTER.B17G[0];
     this.flightInstruments=new FlightInstruments(this.player);
     this.evasion={order:null,next:0,count:0};
     this.formSquadron();
@@ -1032,7 +1032,7 @@ class Mission {
           [g.pitch,g.pitchRate]=steerAxis(g.pitch,g.pitchRate,pitch,dt,pitchLimit);
         }
       }
-      g.cooldown=Math.max(0,g.cooldown-dt);
+      g.cooldown=g.cooldown<=dt+1e-9?0:g.cooldown-dt;
       if (g.clearJamAt && this.time>=g.clearJamAt) {
         g.jam=null;
         g.clearJamAt=0;
@@ -1451,7 +1451,9 @@ class Mission {
     const contacts=rhythm?new Map(GUN_POSTS.map(side=>[side,this.crewInput(side,dt,root,true,!auto)])):null;
     const firingPosts=GUN_POSTS.filter(side=>rhythm?contacts.get(side)?.fire:
       (auto || side!==this.side) && this.crewInput(side,dt,root,false,!auto));
-    if (rhythm && !rhythm.queued && !rhythm.bursting && !this.cross) {
+    const activeGun=this.guns[this.side];
+    const heldLock=wantsFire && (activeGun.overheated || activeGun.jam==='release');
+    if (rhythm && !rhythm.queued && !rhythm.bursting && !this.cross && !heldLock) {
       this.selectPost(this.rhythmStation(contacts),wantsFire);
     }
     const side=this.side;

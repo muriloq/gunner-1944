@@ -197,18 +197,44 @@
   @media (pointer: coarse) {
     #touch-bar.active { display: flex; }
   }
-  #title-screen { pointer-events: none; }
+  #title-screen { pointer-events: none; overflow-y: auto; }
   .top-banner, .bottom-controls, .spec-card { pointer-events: auto; }
+  .top-banner, .bottom-controls { flex-shrink: 0; }
   #glCanvas, .touch-btn { touch-action: none; }
   #interface-controls { position: absolute; z-index: 13; top: 14px; right: 14px; display:flex; gap:5px; }
   #title-screen .top-banner { padding-right: 215px; pointer-events: none; }
   .hangar-tabs { pointer-events: auto; }
   #crt-overlay { opacity: .28; }
   .crt #crt-overlay { opacity: 1; }
-  .middle-hangar { min-height: 0; }
+  .middle-hangar { flex: 1 0 auto; }
   .spec-row { gap: 12px; }
   .spec-row span:last-child { text-align: right; }
   #render-error { position: absolute; inset: 40% 16px auto; z-index: 20; text-align: center; background: #280f08; padding: 18px; }
+  #opening-screen {
+    position: absolute; inset: 0; z-index: 19; display: grid; place-items: center;
+    padding: clamp(14px, 4vw, 52px); overflow: auto;
+    color: #fff0ca; background: radial-gradient(ellipse at top, #344533, #10180f 70%);
+  }
+  #opening-screen[hidden] { display: none; }
+  .opening-card {
+    width: min(820px, 100%); padding: clamp(16px, 4vw, 38px); text-align: center;
+    border: 1px solid #c9a368; background: #101b13; box-shadow: 0 18px 65px #0009;
+  }
+  .opening-card h1 {
+    font: bold clamp(1.9rem, 6vw, 4.4rem)/1.05 'Courier New', monospace;
+    letter-spacing: .035em; margin: 0 0 .7em; color: #ffe8ae;
+  }
+  .opening-card img {
+    display: block; margin: auto; width: min(100%, 55.65dvh); height: auto;
+    background: #48503a; border: 1px solid #aa8e5c;
+  }
+  .opening-card figcaption { margin: .55rem 0 1rem; color: #dbc699; font: .86rem system-ui, sans-serif; }
+  .opening-card figcaption a { color: inherit; text-underline-offset: .15em; }
+  .opening-card progress { width: min(100%, 360px); accent-color: #9de8ae; }
+  #opening-status { min-height: 1.3em; margin: .45rem 0 .9rem; }
+  #btn-opening:disabled { opacity: .45; cursor: default; box-shadow: none; }
+  .gl-notice { font: 600 1rem system-ui, sans-serif; }
+  .score-notice { margin: .6rem 0; color: #f9cf91; line-height: 1.4; }
   @media (max-width: 660px) {
     #title-screen { padding: 12px; }
     #title-screen .top-banner { padding: 32px 0 10px; }
@@ -237,6 +263,24 @@
   </div>
   <div id="render-error" role="alert" hidden></div>
 
+  <section id="opening-screen" aria-labelledby="opening-title">
+    <div class="opening-card">
+      <h1 id="opening-title">B-17G Gunner</h1>
+      <figure>
+        <img id="opening-art" src="data:image/jpeg;base64,__OPENING_ART__" width="1280" height="989"
+          alt="Sentimental Journey lettering and a Betty Grable pin-up painted on the nose of a silver B-17G">
+        <figcaption>
+          <span data-ui="openingArt">Sentimental Journey · B-17G nose art</span><br>
+          <a href="https://commons.wikimedia.org/wiki/File:B-17_Sentimental_Journey_nose_art-6180.jpg" target="_blank" rel="noopener">Frank Schulenburg</a> ·
+          <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>
+        </figcaption>
+      </figure>
+      <progress id="opening-progress" aria-labelledby="opening-status"></progress>
+      <p id="opening-status" role="status">Loading aircraft and textures…</p>
+      <button class="btn-primary" id="btn-opening" type="button" disabled data-ui="openingContinue">ENTER HANGAR</button>
+    </div>
+  </section>
+
   <!-- Title & 3D Recognition Hangar -->
   <div id="title-screen">
     <div class="top-banner">
@@ -259,6 +303,7 @@
         <div class="hangar-actions">
           <button class="action-small" id="btn-cockpit-view" aria-pressed="false" aria-keyshortcuts="C" data-ui="cockpitView" hidden>COCKPIT [C]</button>
           <button class="action-small" id="btn-livery" aria-keyshortcuts="L" hidden></button>
+          <button class="action-small" id="btn-nose-art" aria-keyshortcuts="N" hidden></button>
         </div>
         <p class="shortcut-hint" data-ui="modelKeys"></p>
       </div>
@@ -270,6 +315,7 @@
       <a id="music-preview" href="assets/music/player.html" target="_blank" rel="noopener" data-ui="musicPreview" hidden></a>
       <div class="cta-group">
         <button class="btn-secondary" id="btn-history" type="button" aria-haspopup="dialog" aria-controls="history-panel" data-ui="history">History</button>
+        <a class="btn-secondary" id="release-credits" target="_blank" rel="noopener" data-ui="releaseCredits">Credits</a>
         <button class="btn-secondary" type="button" data-score-board data-ui="topScores"></button>
         <button class="btn-secondary" id="btn-demo" data-ui="demoButton">AI DEMO [A]</button>
         <button class="btn-primary" id="btn-start" data-ui="start">▶ START COMBAT</button>
@@ -333,6 +379,7 @@
       <h2 id="score-board-title" data-ui="topScores"></h2>
       <form method="dialog"><button class="action-small" data-ui="close"></button></form>
     </header>
+    <p class="score-notice" id="score-board-notice" data-ui="scoreCasual">Community scores are self-reported.</p>
     <table>
       <thead><tr><th scope="col">#</th><th scope="col" data-ui="player"></th><th scope="col" data-ui="score"></th><th scope="col" data-ui="wave"></th></tr></thead>
       <tbody id="score-rows"></tbody>

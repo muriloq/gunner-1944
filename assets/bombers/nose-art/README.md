@@ -2,6 +2,12 @@
 
 The paint textures follow the nose and tail meshes. Bomb-release cards use the same roster to select a period photograph, restoration photograph, reconstruction or name lettering. The trials in the game combine aircraft from different units and dates.
 
+| Memphis Belle | Sentimental Journey | Alice Blue Gown |
+|---|---|---|
+| <img src="memphis-portrait.png" alt="Memphis Belle starboard nose art" height="130"> | <img src="journey-portrait.png" alt="Sentimental Journey nose and pin-up" height="130"> | <img src="alice-portrait.png" alt="Alice Blue Gown painted on the forward fuselage" height="130"> |
+| **Classy Chassy** | **Strawberry Bitch** | **Witchcraft** |
+| <img src="classy-portrait.png" alt="Classy Chassy lettering and pin-up" height="130"> | <img src="strawberry-portrait.png" alt="Strawberry Bitch lettering and pin-up" height="130"> | <img src="witchcraft-portrait.png" alt="Witchcraft reconstruction with a witch on a broom" height="130"> |
+
 | Aircraft | Published artwork or reference |
 |---|---|
 | **Nine-O-Nine** | Cartoon nose art on the Collings aircraft in the historical markings. The portrait is cropped and the texture isolates the cartoon. Photograph by Gabi Lamberti, [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/). [Photo and attribution](https://commons.wikimedia.org/wiki/File:Nine_O_Nine_Nose_Art_on_B-17_Bomber.jpg) · [Original 42-31909](https://ww2incolor.com/gallery/us-army-air-force/25956/%27nine-o-nine%27) |
@@ -14,5 +20,13 @@ The paint textures follow the nose and tail meshes. Bomb-release cards use the s
 | **War Goddess** | Approximate pin-up silhouette from photographs of 42-109816. The aircraft has olive drab over gray and the documented YM-N identity. [Aircraft and markings](https://www.b24bestweb.com/wargoddess1.htm) · [Close-up](https://www.b24bestweb.com/wargoddess2.htm) |
 | **L’il Skippy** and **Sandusky Jo** | Name lettering from the archival views. [L’il Skippy](https://447bg.com/fortresses-of-the-447th/43-38884/) · [Sandusky Jo](https://447bg.com/fortresses-of-the-447th/44-6462/) |
 | **Ronnie** | Block lettering, olive drab and a tail band with the individual letter P. The historical aircraft was a B-24H. It uses the game’s common Liberator model. [Photographs of 41-29144](https://asisbiz.com/il2/B-24/446BG.html) |
+| **Memphis Belle** · B-17F 41-24485 | MLWatts’s vector reconstruction of the red starboard design, rasterized and resized from the [CC0 SVG](https://commons.wikimedia.org/wiki/File:Memphis_Belle_pin-up_nose_art.svg). [National Museum of the U.S. Air Force aircraft history](https://www.nationalmuseum.af.mil/Visit/Museum-Exhibits/Fact-Sheets/Display/Article/1506245/the-memphis-belle-american-icon/) |
+| **Sentimental Journey** · B-17G 44-83514 | The CAF restoration carries this postwar name and art. The portrait and isolated pin-up are adapted from Frank Schulenburg’s [Commons photograph](https://commons.wikimedia.org/wiki/File:B-17_Sentimental_Journey_nose_art-6180.jpg) and share its [CC BY-SA 4.0 license](https://creativecommons.org/licenses/by-sa/4.0/). [CAF aircraft history](https://tourops.azcaf.org/files/FLM_B17.pdf#page=22) |
+| **Alice Blue Gown** · B-17G 43-38400 | Jay Cowan’s artwork, cropped from a U.S. National Archives photograph attributed to the USAAF and marked as U.S. public domain on Commons. [Archive photograph](https://commons.wikimedia.org/wiki/File:490bg-b17.jpg) · [Aircraft and artist](https://usaaf-noseart.co.uk/planes/cowan-alice) |
+| **Classy Chassy** · B-24H 42-95198 | Crop and masked texture from a 1944 USAAF photograph held by the American Air Museum, marked as U.S. public domain on Commons. [Archive photograph](https://commons.wikimedia.org/wiki/File:RAF_Bungay_-_446th_Bombardment_Group_-_B-24_42-95198.jpg) · [Aircraft and markings](https://www.b24bestweb.com/classychassy-v2-4.htm) |
+| **Strawberry Bitch** · B-24D 42-72843 | Crop and masked texture from [Christopher Paulin’s photograph](https://commons.wikimedia.org/wiki/File:Strawberry_Bitch_nose_art.jpg), [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/). This aircraft served in the Mediterranean theater. [National Museum of the U.S. Air Force aircraft history](https://www.nationalmuseum.af.mil/Visit/Museum-Exhibits/Fact-Sheets/Display/Article/196286/consolidated-b-24d-liberator/) |
+| **Witchcraft** · B-24H 42-52534 | In-game reconstruction of the witch on a broom and the aircraft name, based on the documented port-side art. [Norfolk archive reference](https://www.archives.norfolk.gov.uk/media/14791/Impact-Of-2nd-Air-Division-Ks2/pdf/8mimpact-of-2nd-air-division-ks2.pdf?m=1701429466017#page=15) · [467th Bomb Group aircraft record](https://www.467bg-research.com/detail.php?cSerialNumber=42-52534&sessionLayout=Aircraft) |
 
 The colors and line details in the illustrated recreations are interpretive where the archive photos are monochrome or indistinct. Call signs, tail serials and documented squadron identifications are in `roster.json`. The 447th Bomb Group’s photos were used as drawing references for recreations. [447th nose-art archive](https://447bg.com/pinups/)
+
+The roster uses shared B-17G and B-24J meshes. The release card identifies each historical variant where recorded in the roster.

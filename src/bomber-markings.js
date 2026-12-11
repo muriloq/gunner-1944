@@ -6,7 +6,9 @@ function markingImage(data) {
 }
 
 function bomberPaint(key,id) {
-  return BOMBER_MARKINGS[id]?.olive?7:AIRCRAFT_SPECS[key].camoId;
+  const marking=BOMBER_MARKINGS[id];
+  if (marking?.desertSand) return 8;
+  return marking?.olive?7:AIRCRAFT_SPECS[key].camoId;
 }
 
 class BomberMarkings {
@@ -27,7 +29,7 @@ class BomberMarkings {
     this.portraits=Object.fromEntries(Object.entries(BOMBER_MARKINGS).map(([id,info])=>
       [id,markingImage(info.portrait)]));
     this.decals=Object.fromEntries(Object.entries(BOMBER_MARKINGS).map(([id,info])=>
-      [id,markingImage(info.decal)]));
+      [id,info.artIncludesName?this.portraits[id]:markingImage(info.decal)]));
   }
 
   get(key,id) {
@@ -51,9 +53,14 @@ class BomberMarkings {
       nose.clearRect(0,0,768,300);
       const illustrated=art?.complete && art.naturalWidth;
       if (illustrated) {
-        const scale=Math.min(660/art.naturalWidth,209/art.naturalHeight);
+        const space=info.artIncludesName?290:209;
+        const scale=Math.min(660/art.naturalWidth,space/art.naturalHeight);
         const width=art.naturalWidth*scale, height=art.naturalHeight*scale;
-        nose.drawImage(art,(768-width)/2,4+(209-height)/2,width,height);
+        nose.drawImage(art,(768-width)/2,4+(space-height)/2,width,height);
+        if (info.artIncludesName) {
+          this.renderer.upload(textures[0],nose.canvas);
+          return;
+        }
       }
       nose.font=info.block?'900 82px system-ui':`bold italic ${illustrated?61:77}px Georgia, serif`;
       nose.strokeStyle='#342a19';
@@ -65,7 +72,7 @@ class BomberMarkings {
       nose.fillText(title,384,y,688);
       this.renderer.upload(textures[0],nose.canvas);
     };
-    if (art && !art.complete) art.onload=paintNose;
+    if (art && !art.complete) art.addEventListener('load',paintNose,{once:true});
     paintNose();
 
     const tail=patch(512,320);
@@ -130,7 +137,7 @@ class BomberMarkings {
     ctx.drawImage(artwork,x+(cardWidth-width)/2,y+20,width,photoHeight);
     ctx.fillStyle='#d9ffe8';
     ctx.font='bold 10px system-ui';
-    ctx.fillText(`${info.serial} · ${info.group}${info.code?' · '+info.code:''}`,x+7,y+photoHeight+35,cardWidth-14);
+    ctx.fillText([info.variant,info.serial,info.group,info.code].filter(Boolean).join(' · '),x+7,y+photoHeight+35,cardWidth-14);
     ctx.fillText(labels.noseArt[hasPhoto?info.caption:'lettering'],x+7,y+photoHeight+48,cardWidth-14);
     const credit=info.credit || info.alias;
     if (credit && hasPhoto) ctx.fillText(credit,x+7,y+photoHeight+61,cardWidth-14);

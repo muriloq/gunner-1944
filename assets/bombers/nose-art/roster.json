@@ -89,5 +89,69 @@
     "olive": true,
     "block": true,
     "tailBand": true
+  },
+  "memphis": {
+    "name": "Memphis Belle",
+    "variant": "B-17F",
+    "serial": "41-24485",
+    "group": "324 BS · 91 BG",
+    "tail": "124485",
+    "code": "DF-A",
+    "caption": "illustration",
+    "credit": "MLWatts · CC0",
+    "olive": true,
+    "side": 1,
+    "artIncludesName": true
+  },
+  "journey": {
+    "name": "Sentimental Journey",
+    "variant": "B-17G",
+    "serial": "44-83514",
+    "group": "CAF Airbase Arizona",
+    "tail": "483514",
+    "caption": "restoration",
+    "credit": "Frank Schulenburg · CC BY-SA 4.0",
+    "side": 1
+  },
+  "alice": {
+    "name": "Alice Blue Gown",
+    "variant": "B-17G",
+    "serial": "43-38400",
+    "group": "851 BS · 490 BG",
+    "tail": "338400",
+    "caption": "archive",
+    "credit": "USAAF / U.S. National Archives"
+  },
+  "classy": {
+    "name": "Classy Chassy",
+    "variant": "B-24H",
+    "serial": "42-95198",
+    "group": "704 BS · 446 BG",
+    "tail": "295198",
+    "code": "FL-E",
+    "caption": "archive",
+    "credit": "USAAF / American Air Museum"
+  },
+  "strawberry": {
+    "name": "Strawberry Bitch",
+    "variant": "B-24D",
+    "serial": "42-72843",
+    "group": "512 BS · 376 BG",
+    "tail": "272843",
+    "caption": "restoration",
+    "credit": "Christopher Paulin · CC BY 2.0",
+    "desertSand": true,
+    "side": 1
+  },
+  "witchcraft": {
+    "name": "Witchcraft",
+    "variant": "B-24H",
+    "serial": "42-52534",
+    "group": "790 BS · 467 BG",
+    "tail": "252534",
+    "code": "Q2-M",
+    "caption": "illustration",
+    "olive": true,
+    "artIncludesName": true
   }
 }
