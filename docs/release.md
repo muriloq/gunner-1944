@@ -15,6 +15,8 @@ The build requires Python 3.10 or later. Browser tests use Playwright and Chromi
 
 ## Distribution
 
+- The Pages workflow publishes the root web build on each push to `master`. [Play on GitHub Pages](https://muriloq.github.io/gunner-1944/).
+
 - Offer the offline HTML in a package with [third-party notices](third-party-notices.html), the corresponding source archive and any applicable license texts. Keep the source download beside the game download. The source archive contains the original aircraft source ZIPs, converter scripts, credits and build inputs.
 - Publish the root `index.html` and its `web-assets/` folder together. Use `python3 build.py --web-dir dist/web` to export just those files. Enable compression for HTML and JavaScript. Serve the entry page with revalidation and its content-hashed bundles with long-lived immutable caching.
 - The public static build omits shared score submission. The localhost Python server is useful for a casual board and labels scores as self-reported. A public competitive board needs a service that verifies results.

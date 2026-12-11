@@ -1,5 +1,7 @@
 # B-17 Gunner 1944
 
+[Play B-17 Gunner 1944 in your browser](https://muriloq.github.io/gunner-1944/).
+
 Serve the repository root over HTTP to play the web build. For a single file you can open offline, run `python3 build.py --offline` and open `dist/offline/index.html`. When the opening screen is ready, press Space or H, or click to enter the hangar. Run the Python development server to use the casual leaderboard. Drag to rotate aircraft in the hangar and use the mouse wheel to zoom. The arrow keys select aircraft, **C** opens the cockpit, **L** cycles liveries, **N** cycles bomber nose art, and **H** returns to the hangar. The mission starts at 5,150 m with the player's B‑17G leading a B‑24J and a second B‑17G, escorted by a P‑51D and a Spitfire F Mk IX.
 
 Use **Livery** to compare the reference-based paint schemes with the original model finishes. The P‑47D includes three named schemes. [Paint references and generation prompts](assets/liveries/README.md)
