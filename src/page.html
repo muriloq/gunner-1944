@@ -152,14 +152,24 @@
   #score-keyboard:not([hidden]) { display: grid; grid-template-columns: repeat(9, 1fr); gap: 4px; }
   #score-keyboard button { min-width: 0; min-height: 34px; padding: 4px 0; }
   .score-status { min-height: 1em; color: #f8d7aa; font-size: .84rem; }
-  #score-board { width: min(440px, calc(100% - 24px)); max-height: 92dvh; overflow-y: auto;
+  #score-board, #history-panel {
+    width: min(440px, calc(100% - 24px)); max-height: 92dvh; overflow-y: auto;
     border: 1px solid #80deb2; border-radius: 10px; padding: 16px; color: #e2ffeb; background: #101f19; }
-  #score-board::backdrop { background: #031009d9; }
-  #score-board header { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  #score-board::backdrop, #history-panel::backdrop { background: #031009d9; }
+  #score-board header, #history-panel header { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
   #score-board h2 { margin: 0; font-size: 1.12rem; }
   #score-board table { width: 100%; border-collapse: collapse; text-align: left; margin: 10px 0; }
   #score-board th, #score-board td { border-bottom: 1px solid #456253; padding: 6px; overflow-wrap: anywhere; }
   #score-board td:nth-child(n+3), #score-board th:nth-child(n+3) { text-align: right; }
+  #history-panel {
+    position: fixed; inset: 0; margin: auto;
+    width: min(630px, calc(100% - 24px)); padding: clamp(16px, 4vw, 28px);
+  }
+  #history-panel h2 { color: #c9ffe4; font-size: 1.5rem; }
+  #history-panel section { border-top: 1px solid #456253; margin-top: 16px; padding-top: 14px; }
+  #history-panel h3 { color: #ffbd7c; font-size: 1rem; }
+  #history-panel p { margin: 7px 0; font: 1rem/1.5 system-ui, sans-serif; }
+  #history-panel a { color: #a5efc3; text-underline-offset: .18em; }
   .stage-box {
     max-width: 560px; overflow: auto; max-height: 88vh; text-align: left;
     border-color: #80deb2; background: #101f19; box-shadow: 0 0 36px #213d32;
@@ -259,6 +269,7 @@
       <p class="shortcut-hint" data-ui="hangarKey"></p>
       <a id="music-preview" href="assets/music/player.html" target="_blank" rel="noopener" data-ui="musicPreview" hidden></a>
       <div class="cta-group">
+        <button class="btn-secondary" id="btn-history" type="button" aria-haspopup="dialog" aria-controls="history-panel" data-ui="history">History</button>
         <button class="btn-secondary" type="button" data-score-board data-ui="topScores"></button>
         <button class="btn-secondary" id="btn-demo" data-ui="demoButton">AI DEMO [A]</button>
         <button class="btn-primary" id="btn-start" data-ui="start">▶ START COMBAT</button>
@@ -294,6 +305,28 @@
       </div>
     </div>
   </div>
+
+  <dialog id="history-panel" aria-labelledby="history-title">
+    <header>
+      <h2 id="history-title" data-ui="history">History</h2>
+      <form method="dialog"><button class="action-small" data-ui="close" autofocus>CLOSE</button></form>
+    </header>
+    <section aria-labelledby="history-gunnery">
+      <h3 id="history-gunnery" data-ui="historyGunnery">Gunnery training</h3>
+      <p data-ui="historyGunneryText"></p>
+      <a data-history-doc="training" target="_blank" rel="noopener" data-ui="historyGunneryLink">Wartime gunnery (English)</a>
+    </section>
+    <section aria-labelledby="history-stations">
+      <h3 id="history-stations" data-ui="historyStations">B-17G gun stations</h3>
+      <p data-ui="historyStationsText"></p>
+      <a data-history-doc="gallery" target="_blank" rel="noopener" data-ui="historyGallery">Turret photo gallery (English)</a>
+    </section>
+    <section aria-labelledby="history-bombing">
+      <h3 id="history-bombing" data-ui="historyBombing">B-17 and B-24 bomb runs</h3>
+      <p data-ui="historyBombingText"></p>
+      <a data-history-doc="bombing" target="_blank" rel="noopener" data-ui="historyBombingNotes">Bombing sources and notes (English)</a>
+    </section>
+  </dialog>
 
   <dialog id="score-board" aria-labelledby="score-board-title">
     <header>

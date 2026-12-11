@@ -51,6 +51,8 @@ A gun can jam on any firing attempt, with a higher chance as it heats up. To cle
 
 Each shot advances the belt one link into the Browning. Spent cases eject from the active gun, spin, and bounce off the cabin floor. A blocked or jammed gun leaves the belt and cases in place.
 
+Open **History** in the hangar for [wartime gunnery](docs/wartime-gunnery.md), the [turret photo gallery](docs/turret-references.html), and [wartime bomb runs](docs/wartime-bomb-runs.md). The standalone game includes these player-facing references and their images. Links to external archives and videos require internet access. For details on how the game was built, see the rest of this guide and the [project notes on bomb runs](docs/bombing.md).
+
 ## B‑17G defensive armament
 
 The B‑17G had three powered turrets and a twin-gun tail position. Each held two .50-caliber Browning machine guns. [B‑17G flight operating instructions](https://data.ntsb.gov/Docket/Document/docBLOB?FileExtension=pdf&FileName=ERA20MA001+Attcacment+17+B-17G+Flight+Operating+Instructions_Redacted-Rel.pdf&ID=9896865#page=11)
@@ -103,6 +105,10 @@ The [reference gallery](docs/turret-references.html) contains 13 expandable imag
 Factory drawings establish dimensions and positions for detailing the v7 interior. Period photographs document fittings, and exploded kit diagrams show how the parts fit together.
 
 Cutaway illustrations omit parts of the skin to show the interior. In the game, frames and stringers follow the internal contour inside the skin, with openings where the aircraft has them.
+
+![Boeing B-17F fuselage cutaway and interior views](boeing-b-17f-cutaway-and-interior-views.webp)
+
+Boeing B-17F cutaway used as a comparison for the interior layout.
 
 | Assembly | Modeling references |
 |---|---|

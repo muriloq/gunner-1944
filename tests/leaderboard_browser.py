@@ -56,6 +56,17 @@ def test_browser(browser, root):
     page.add_init_script('window.requestAnimationFrame = () => 0')
     page.goto(root + '/?verify&seed=777')
     page.wait_for_function("positionFiring.sound.musicTrack==='usaf-blue' && positionFiring.sound.music.duration>30")
+    page.click('#btn-history')
+    history = page.get_by_role('dialog', name='History')
+    for link in history.get_by_role('link').all():
+        assert link.get_attribute('target') == '_blank'
+        assert link.get_attribute('href').startswith('blob:')
+    with context.expect_page() as popup:
+        history.get_by_role('link', name='Turret photo gallery (English)').click()
+    gallery = popup.value
+    gallery.get_by_role('heading', name='B-17 Gunner 1944 turret references').wait_for()
+    gallery.close()
+    page.keyboard.press('Escape')
     page.click('[data-score-board]:visible')
     page.get_by_text('No scores yet.').wait_for()
     page.keyboard.press('Escape')

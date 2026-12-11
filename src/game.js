@@ -129,6 +129,16 @@ class Game {
       if (!e.target.closest('button')) this.continueStage();
     };
     $('btn-go-hangar').onclick=()=>this.hangar();
+    $('btn-history').onclick=()=>{
+      const panel=$('history-panel');
+      if (!this.historyURL) {
+        this.historyURL=URL.createObjectURL(new Blob([HISTORY_PAGE],{type:'text/html;charset=utf-8'}));
+        for (const link of panel.querySelectorAll('[data-history-doc]')) {
+          link.href=this.historyURL+'#'+link.dataset.historyDoc;
+        }
+      }
+      panel.showModal();
+    };
     $('btn-cockpit-view').onclick=()=>{
       const {cockpit}=this.renderer.model(this.key);
       if (!cockpit) return;
@@ -187,8 +197,9 @@ class Game {
     });
 
     window.addEventListener('keydown',e=>{
-      if (this.leaderboard.isOpen || e.isComposing || e.ctrlKey || e.altKey || e.metaKey ||
+      if (this.dialogOpen || e.isComposing || e.ctrlKey || e.altKey || e.metaKey ||
           e.target?.matches?.('input, textarea, select, [contenteditable=true]')) return;
+      if (e.code==='Space' && e.target===$('btn-history')) return;
       if (e.code==='Space' && e.repeat) {
         e.preventDefault();
         return;
@@ -251,7 +262,7 @@ class Game {
     window.addEventListener('keyup',e=>this.keys.delete(e.code));
 
     this.canvas.addEventListener('click',()=>{
-      if (this.leaderboard.isOpen) return;
+      if (this.dialogOpen) return;
       if (this.state==='tutorial') this.finishTutorial();
       else if (this.state==='demo') this.hangar();
       else if (this.state==='hangar' && !this.hangarDragged) this.start(false,true);
@@ -353,6 +364,8 @@ class Game {
     $('music-control').textContent=`${music}: ${this.sound.musicEnabled?on:off}`;
     $('music-control').setAttribute('aria-pressed',this.sound.musicEnabled);
   }
+
+  get dialogOpen() { return this.leaderboard.isOpen || $('history-panel').open; }
 
   applyLanguage() {
     document.documentElement.lang=this.language;
@@ -571,7 +584,7 @@ class Game {
     const closest=pressed(10), most=pressed(11);
     this.padButtons=buttons;
     this.padFire=Boolean(buttons[6]||buttons[7]);
-    if (this.leaderboard.isOpen) return;
+    if (this.dialogOpen) return;
     if (anyPressed && this.state==='stage') {
       this.continueStage();
       return;
@@ -650,7 +663,7 @@ class Game {
     this.pollGamepad(Math.min(dt,.13));
     if (this.state==='stage' && this.time>=this.stageAdvanceAt) this.continueStage();
     if (this.state==='hangar') {
-      this.idle=this.leaderboard.isOpen?0:this.idle+dt;
+      this.idle=this.dialogOpen?0:this.idle+dt;
       if (this.idle>=20) this.start(true);
       if (!this.drag) this.orbit[0]+=Math.min(dt,.10)*.13;
     }

@@ -16,6 +16,9 @@ RANKING = 'ORDER BY score DESC, wave DESC, achieved ASC, name_key ASC LIMIT 10'
 PUBLIC_FILES = {
     '/': ('index.html', 'text/html; charset=utf-8'),
     '/index.html': ('index.html', 'text/html; charset=utf-8'),
+    '/README.md': ('README.md', 'text/plain; charset=utf-8'),
+    '/docs/turret-references.html': ('docs/turret-references.html', 'text/html; charset=utf-8'),
+    '/docs/bombing.md': ('docs/bombing.md', 'text/plain; charset=utf-8'),
     '/assets/music/player.html': ('assets/music/player.html', 'text/html; charset=utf-8'),
     '/assets/music/raf-march.mid': ('assets/music/raf-march.mid', 'audio/midi'),
 }

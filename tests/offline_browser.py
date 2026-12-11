@@ -1,11 +1,12 @@
 """Run with Python Playwright and its Chromium installed."""
 from pathlib import Path
 import json
+from shutil import copyfile
+from tempfile import TemporaryDirectory
 
 from playwright.sync_api import sync_playwright
 
 FILE = Path(__file__).resolve().parents[1] / 'index.html'
-GAME = FILE.as_uri() + '?verify&seed=777'
 
 CORE = r"""() => {
   const g=positionFiring, c=g.cabin, r=g.renderer;
@@ -1950,7 +1951,10 @@ CONTROLS = r"""() => {
 
 
 def main():
-    with sync_playwright() as p:
+    with TemporaryDirectory() as standalone, sync_playwright() as p:
+        game = Path(standalone) / 'index.html'
+        copyfile(FILE, game)
+        game_url = game.as_uri() + '?verify&seed=777'
         browser = p.chromium.launch(args=[
             '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
             '--autoplay-policy=no-user-gesture-required',
@@ -1961,9 +1965,67 @@ def main():
         page.on('pageerror', lambda error: errors.append(str(error)))
         page.on('request', lambda request: requests.append(request.url) if request.url.startswith(('http:', 'https:')) else None)
         page.add_init_script('window.requestAnimationFrame = () => 0')
-        page.goto(GAME)
+        page.goto(game_url)
         print(json.dumps(page.evaluate(CORE), indent=2))
         page.evaluate('positionFiring.hangar()')
+        original_language = page.locator('html').get_attribute('lang')
+        if original_language == 'pt-BR':
+            page.click('#language-control')
+        page.locator('#btn-history').press('Space')
+        history = page.get_by_role('dialog', name='History')
+        history.get_by_role('heading', name='B-17G gun stations').wait_for()
+        for title, section, heading, image_descriptions in [
+            ('Wartime gunnery (English)', 'training', 'Wartime gunnery',
+             ['Boeing B-17F fuselage cutaway and interior views']),
+            ('Bombing sources and notes (English)', 'bombing', 'Bomb runs',
+             ['Bombs falling from a B-17 formation at Ploiești', 'B-24s dropping a train of bombs near Bologna']),
+        ]:
+            with context.expect_page() as reference:
+                history.get_by_role('link', name=title).click()
+            document = reference.value
+            document.wait_for_url(f'**#{section}')
+            article = document.locator(f'#{section}')
+            article.get_by_role('heading', name=heading, exact=True).wait_for()
+            assert article.get_by_role('table').count() > 0
+            assert article.get_by_role('link').count() > 0
+            for description in image_descriptions:
+                illustration = article.get_by_role('img', name=description)
+                illustration.scroll_into_view_if_needed()
+                assert illustration.evaluate('(image) => image.decode().then(() => image.naturalWidth > 0)')
+                assert illustration.get_attribute('src').startswith('data:image/')
+            assert not document.locator('pre').count(), 'Player History should omit implementation examples'
+            assert not document.get_by_text('Build and test', exact=True).count()
+            assert not document.get_by_text('Image and model references', exact=True).count()
+            if section == 'training':
+                article.get_by_role('link', name='See the reference gallery', exact=True).click()
+                document.wait_for_url('**#gallery')
+            document.close()
+        with context.expect_page() as reference:
+            history.get_by_role('link', name='Turret photo gallery (English)').click()
+        gallery = reference.value
+        gallery.wait_for_url('**#gallery')
+        gallery.get_by_role('heading', name='B-17 Gunner 1944 turret references').wait_for()
+        gallery.get_by_role('button', name='Enlarge Waist station and metal ring sight').click()
+        enlarged = gallery.get_by_role('dialog', name='Enlarged reference')
+        enlarged.wait_for()
+        assert enlarged.locator('img').evaluate('(image) => image.complete && image.naturalWidth > 0')
+        gallery.close()
+        assert page.evaluate("""() => {
+          const g=positionFiring;
+          g.idle=25;
+          g.frame(1000);
+          return g.state==='hangar' && g.idle===0;
+        }"""), 'Reading History should suspend the idle demo'
+        page.keyboard.press('Escape')
+        history.wait_for(state='hidden')
+        assert page.locator('#btn-history').evaluate('(button) => button === document.activeElement')
+        page.click('#language-control')
+        page.click('#btn-history')
+        history = page.get_by_role('dialog', name='História')
+        history.get_by_role('heading', name='Treinamento de artilheiros').wait_for()
+        history.get_by_role('button', name='FECHAR').click()
+        if original_language == 'en':
+            page.click('#language-control')
         for key in ('FW190', 'BF109', 'FW190D9', 'ME262', 'ME163', 'ME410',
                     'SPITFIRE', 'P38J', 'P51D', 'B17G', 'B24J'):
             page.click(f'[data-aircraft="{key}"]')
@@ -2129,7 +2191,10 @@ def main():
         mobile = browser.new_page(offline=True, has_touch=True, is_mobile=True, device_scale_factor=2,
                                   viewport={'width': 390, 'height': 844})
         mobile.add_init_script('window.requestAnimationFrame = () => 0')
-        mobile.goto(GAME)
+        mobile.goto(game_url)
+        mobile.tap('#btn-history')
+        mobile.get_by_role('dialog', name='History').get_by_role('button', name='CLOSE').tap()
+        assert mobile.evaluate("positionFiring.state === 'hangar'")
         for key in ('FW190', 'BF109', 'SPITFIRE', 'ME262', 'FW190D9', 'ME163', 'ME410', 'P47D', 'P38J', 'B17G', 'B24J'):
             mobile.tap(f'[data-aircraft="{key}"]')
             mobile.tap('#btn-cockpit-view')

@@ -8,6 +8,8 @@ from pathlib import Path
 import struct
 import zipfile
 
+from tools.history import history_page
+
 ROOT = Path(__file__).resolve().parent
 WAIST_ORIGIN = 3.8  # Native model Z at the waist datum, in meters
 BALL_NATIVE_Z = 2.10
@@ -444,6 +446,9 @@ def main():
     music = ROOT / 'assets' / 'music'
     soundtrack = {path.stem:base64.b64encode(path.read_bytes()).decode() for path in sorted(music.glob('*.mp3'))}
     declarations += f'\nconst SOUNDTRACKS = {json.dumps(soundtrack)};'
+    # Keep the gallery's own script tags inside the generated JavaScript string.
+    reference_page = json.dumps(history_page(ROOT), ensure_ascii=False).replace('<', r'\u003c')
+    declarations += f'\nconst HISTORY_PAGE = {reference_page};'
     contents = '\n\n'.join((source / name).read_text(encoding='utf-8') for name in scripts)
     page = (source / 'page.html').read_text(encoding='utf-8')
     (ROOT / 'index.html').write_text(
