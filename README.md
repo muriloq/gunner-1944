@@ -82,6 +82,14 @@ Rounds leave the muzzle and inherit the aircraft's velocity, including its verti
 
 The [reference gallery](docs/turret-references.html) contains 13 expandable images of the waist Brownings, Bendix, Cheyenne, and the upper and ball Sperry turrets. It works offline and includes source links and credits.
 
+#### Wartime aerial gunnery films on YouTube
+
+- **Position Firing (1944)** follows the animated B‑17 waist gunner Trigger Joe. The U.S. National Archives identifies it as Army Air Forces training film TF I‑3366. [Watch on YouTube](https://www.youtube.com/watch?v=mXbCbpPQPVc) · [National Archives catalog](https://catalog.archives.gov/id/5687780)
+- **Flexible Aerial Gunnery: Making a Gunner (1943)** follows recruit Sam Brady through the Army Air Forces gunner training program. [Watch on YouTube](https://www.youtube.com/watch?v=Ts5gsZy8JH0)
+- **Aerial Gunner: Flexible Gunnery (1942)** is a Wright Field film introducing recruits to the gunnery school and its training equipment. [Watch on YouTube](https://www.youtube.com/watch?v=CBA8pIhWySk)
+
+#### Station references
+
 | Station | Videos and documentation |
 |---|---|
 | **Waist** | The USAAF training film shows the metal ring sight at **5:16**. The lead demonstration starts at **11:34**. [*Position Firing*, National Archives](https://www.youtube.com/watch?v=mXbCbpPQPVc&t=316s) · [Lead demonstration](https://www.youtube.com/watch?v=mXbCbpPQPVc&t=694s) |

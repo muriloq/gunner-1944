@@ -106,6 +106,12 @@
     font: 600 clamp(1rem, 2vw, 1.3rem)/1.35 system-ui, sans-serif;
     text-shadow: 0 1px 3px #07140b;
   }
+  .training-films {
+    flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 4px 14px;
+    font-size: .78rem; line-height: 1.4; color: #b5d9c2;
+  }
+  .training-films a { color: #9ee8b8; text-underline-offset: .18em; }
+  .training-films a:hover, .training-films a:focus-visible { color: #f0fff3; }
   .cta-group { display: flex; flex-wrap: wrap; gap: 10px; }
   .btn-primary {
     background: #3dff7f; color: #031108; border: none; border-radius: 8px;
@@ -257,6 +263,12 @@
         <button class="btn-secondary" id="btn-demo" data-ui="demoButton">AI DEMO [A]</button>
         <button class="btn-primary" id="btn-start" data-ui="start">▶ START COMBAT</button>
       </div>
+      <nav class="training-films" aria-labelledby="training-films-title">
+        <span id="training-films-title" data-ui="trainingFilms">INSPIRED BY THE WARTIME AERIAL GUNNERY FILMS:</span>
+        <a href="https://www.youtube.com/watch?v=mXbCbpPQPVc" target="_blank" rel="noopener">Position Firing (1944)</a>
+        <a href="https://www.youtube.com/watch?v=Ts5gsZy8JH0" target="_blank" rel="noopener">Making a Gunner (1943)</a>
+        <a href="https://www.youtube.com/watch?v=CBA8pIhWySk" target="_blank" rel="noopener">Aerial Gunner: Flexible Gunnery (1942)</a>
+      </nav>
     </div>
   </div>
 
