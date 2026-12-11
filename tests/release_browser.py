@@ -21,6 +21,7 @@ def main(directory):
             errors = []
             page.on('pageerror', lambda error: errors.append(str(error)))
             page.goto(f'http://127.0.0.1:{server.server_port}/?verify')
+            assert page.locator('script[defer][src^="./web-assets/"]').count() == 5
             page.get_by_role('heading', name='B-17G Gunner', exact=True).wait_for()
             page.locator('#btn-opening').tap()
             page.wait_for_function("positionFiring.state === 'hangar' && positionFiring.canvas.width > 300")

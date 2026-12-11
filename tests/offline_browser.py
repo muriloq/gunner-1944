@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 
 from playwright.sync_api import sync_playwright
 
-FILE = Path(__file__).resolve().parents[1] / 'index.html'
+FILE = Path(__file__).resolve().parents[1] / 'dist' / 'offline' / 'index.html'
 
 CORE = r"""() => {
   const g=positionFiring, c=g.cabin, r=g.renderer;

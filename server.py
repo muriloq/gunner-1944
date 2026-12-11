@@ -1,10 +1,12 @@
-"""Serve the standalone game and its local SQLite leaderboard."""
+"""Serve the web game and its local SQLite leaderboard."""
 import argparse
 from contextlib import closing
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from io import BytesIO
 import json
 from pathlib import Path
+import re
 import shutil
 import sqlite3
 import unicodedata
@@ -22,6 +24,7 @@ PUBLIC_FILES = {
     '/assets/music/player.html': ('assets/music/player.html', 'text/html; charset=utf-8'),
     '/assets/music/raf-march.mid': ('assets/music/raf-march.mid', 'audio/midi'),
 }
+WEB_BUNDLE = re.compile(r'/web-assets/(?:models|voice|music|history|game)-[0-9a-f]{16}\.js')
 
 
 def read_result(payload):
@@ -86,12 +89,18 @@ class GameRequest(BaseHTTPRequestHandler):
             self.send_json(HTTPStatus.OK, {'scores': scores})
             return
         asset = PUBLIC_FILES.get(path)
+        if asset is None and WEB_BUNDLE.fullmatch(path):
+            asset = (path[1:], 'text/javascript; charset=utf-8')
         if asset is None:
             self.send_error(HTTPStatus.NOT_FOUND)
             return
         filename, content_type = asset
         try:
-            page = (ROOT / filename).open('rb')
+            if filename == 'index.html':
+                data = (ROOT / filename).read_bytes()
+                page = BytesIO(data.replace(b'<head>', b'<head>\n<script>const LOCAL_LEADERBOARD = true;</script>', 1))
+            else:
+                page = (ROOT / filename).open('rb')
         except FileNotFoundError:
             self.send_error(HTTPStatus.NOT_FOUND, 'Run python3 build.py first')
             return

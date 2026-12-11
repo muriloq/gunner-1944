@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the offline game from the supplied v7 archive and the sources in src."""
+"""Build the static web and standalone editions of B-17 Gunner 1944."""
 import base64
 import argparse
 import hashlib
@@ -397,7 +397,7 @@ def geometry(obj, exterior):
                 stations=stations, waistOrigin=WAIST_ORIGIN)
 
 
-def main(web_dir=None, check=False):
+def main(web_dir=None, check=False, offline_only=False):
     source = ROOT / 'src'
     with zipfile.ZipFile(ROOT / 'B17G_Asset_Pack_v7.zip') as package:
         models = {key: base64.b64encode(package.read(f'models/{stem}.glb')).decode()
@@ -463,41 +463,63 @@ def main(web_dir=None, check=False):
     if web_dir is not None:
         publish_web(web_dir, page, sections, contents)
         return
+    if not offline_only:
+        publish_web(ROOT, page, sections, contents, check=check)
+    if check:
+        return
     data = '\n'.join(sections.values())
     output = (page + f'<script>\n"use strict";\n{data}\n{contents}\n</script>\n</body>\n</html>\n').encode()
-    if len(output) >= 100 * 2**20:
-        raise SystemExit(f'Standalone build exceeds its 100 MiB budget ({len(output):,} bytes)')
-    index = ROOT / 'index.html'
-    if check:
-        if not index.is_file() or index.read_bytes() != output:
-            raise SystemExit('index.html differs from the reproducible build. Run python3 build.py.')
-        print(f'Standalone build verified ({len(output):,} bytes)')
-    else:
-        index.write_bytes(output)
+    offline = ROOT / 'dist' / 'offline' / 'index.html'
+    offline.parent.mkdir(parents=True, exist_ok=True)
+    offline.write_bytes(output)
 
 
-def publish_web(destination, page, sections, contents):
-    destination.mkdir(parents=True, exist_ok=True)
+def publish_web(destination, page, sections, contents, *, check=False):
+    assets = destination / 'web-assets'
+    if not check:
+        assets.mkdir(parents=True, exist_ok=True)
     files = {
         **sections,
-        'game': 'const STATIC_HOST = true;\n' + contents,
+        'game': "const STATIC_HOST = typeof LOCAL_LEADERBOARD === 'undefined';\n" + contents,
     }
     tags = []
+    expected = set()
+
+    def publish(path, data):
+        if check:
+            if not path.is_file() or path.read_bytes() != data:
+                raise SystemExit(f'{path.relative_to(destination)} differs from the reproducible web build. Run python3 build.py.')
+        else:
+            path.write_bytes(data)
+
     for key, script in files.items():
         data = ('"use strict";\n' + script).encode()
+        if len(data) >= 100 * 2**20:
+            raise SystemExit(f'{key} bundle exceeds the 100 MiB GitHub file limit ({len(data):,} bytes)')
         digest = hashlib.sha256(data).hexdigest()[:16]
-        name = f'{key}-{digest}.js'
-        (destination / name).write_bytes(data)
-        tags.append(f'<script defer src="./{name}"></script>')
+        path = assets / f'{key}-{digest}.js'
+        publish(path, data)
+        expected.add(path)
+        tags.append(f'<script defer src="./web-assets/{path.name}"></script>')
     # Deferred scripts execute in document order after the cover markup is available.
     page = page.replace('</head>', '\n'.join(tags) + '\n</head>', 1)
-    (destination / 'index.html').write_text(page + '\n</body>\n</html>\n', encoding='utf-8')
+    publish(destination / 'index.html', (page + '\n</body>\n</html>\n').encode())
+    bundles = {path for key in files for path in assets.glob(f'{key}-' + '[0-9a-f]' * 16 + '.js')}
+    obsolete = bundles - expected
+    if check:
+        if obsolete:
+            raise SystemExit('Obsolete web bundles found. Run python3 build.py.')
+        print('Root web build and asset bundles verified.')
+    else:
+        for path in obsolete:
+            path.unlink()
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--web-dir', type=Path, help='write a cacheable static web build to this directory')
-    mode.add_argument('--check', action='store_true', help='verify the tracked standalone build and its size')
+    mode.add_argument('--offline', action='store_true', help='write only dist/offline/index.html')
+    mode.add_argument('--check', action='store_true', help='verify the tracked static web build')
     options = parser.parse_args()
-    main(options.web_dir, options.check)
+    main(options.web_dir, options.check, options.offline)

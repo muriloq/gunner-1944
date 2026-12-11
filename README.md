@@ -1,6 +1,6 @@
 # B-17 Gunner 1944
 
-Open [index.html](index.html) to play offline. When the opening screen is ready, press Space or H, or click to enter the hangar. Run the Python development server to use the casual leaderboard. Drag to rotate aircraft in the hangar and use the mouse wheel to zoom. The arrow keys select aircraft, **C** opens the cockpit, **L** cycles liveries, **N** cycles bomber nose art, and **H** returns to the hangar. The mission starts at 5,150 m with the player's B‑17G leading a B‑24J and a second B‑17G, escorted by a P‑51D and a Spitfire F Mk IX.
+Serve the repository root over HTTP to play the web build. For a single file you can open offline, run `python3 build.py --offline` and open `dist/offline/index.html`. When the opening screen is ready, press Space or H, or click to enter the hangar. Run the Python development server to use the casual leaderboard. Drag to rotate aircraft in the hangar and use the mouse wheel to zoom. The arrow keys select aircraft, **C** opens the cockpit, **L** cycles liveries, **N** cycles bomber nose art, and **H** returns to the hangar. The mission starts at 5,150 m with the player's B‑17G leading a B‑24J and a second B‑17G, escorted by a P‑51D and a Spitfire F Mk IX.
 
 Use **Livery** to compare the reference-based paint schemes with the original model finishes. The P‑47D includes three named schemes. [Paint references and generation prompts](assets/liveries/README.md)
 
@@ -207,7 +207,7 @@ Radio dialogue references include the [303rd Bomb Group](https://www.303rdbg.com
 
 ## Build and test
 
-See the [release guide](docs/release.md) for the cacheable static build and the [third-party notices](docs/third-party-notices.html) for release credits.
+The repository tracks the static `index.html` and its cacheable `web-assets/` bundles. See the [release guide](docs/release.md) for packaging and the [third-party notices](docs/third-party-notices.html) for credits.
 
 ```sh
 python3 build.py
@@ -228,7 +228,7 @@ The Dora, Komet, Hornisse, Thunderbolt and Lightning have dedicated exterior mod
 
 The B‑17G and B‑24J use FlightGear flight-deck and propeller geometry fitted to the existing v7 bomber airframes. [Bomber asset sources, credits, and regeneration steps](assets/bombers/README.md)
 
-Run `python3 build.py` to generate the standalone game with no external Python packages. With Playwright and Chromium installed, run `python3 tests/offline_browser.py`. The suite opens the game via `file://` with the network disabled and checks WebGL, cutout geometry, the ammunition belt, collisions, flight profiles, escorts, the demo, and controls. Use `?seed=777` to reproduce randomized mission decisions. Radio calls use Kokoro‑82M's `am_michael` voice and are embedded as 16-bit mono PCM at 12 kHz. [Kokoro‑82M, Apache 2.0](https://huggingface.co/hexgrad/Kokoro-82M)
+Run `python3 build.py` to regenerate the root web build and `dist/offline/index.html` without external Python packages. With Playwright and Chromium installed, run `python3 tests/offline_browser.py`. The suite opens the standalone game via `file://` with the network disabled and checks WebGL, cutout geometry, the ammunition belt, collisions, flight profiles, escorts, the demo, and controls. Use `?seed=777` to reproduce randomized mission decisions. Radio calls use Kokoro‑82M's `am_michael` voice and are embedded as 16-bit mono PCM at 12 kHz. [Kokoro‑82M, Apache 2.0](https://huggingface.co/hexgrad/Kokoro-82M)
 
 <details>
 <summary>Original prototype brief</summary>
