@@ -73,6 +73,8 @@ class Game {
     this.padButtons=[];
     this.padFire=false;
     this.mouseFire=false;
+    this.mouseTap=false;
+    this.mousePointer=null;
     this.touchFire=false;
     this.touchTap=false;
     this.drag=null;
@@ -175,7 +177,6 @@ class Game {
 
   setup() {
     $('music-preview').hidden=!this.leaderboard.hosted;
-    $('score-board-notice').hidden=!this.leaderboard.hosted;
     $('opening-screen').onclick=event=>{
       if (!event.target.closest('a')) this.dismissOpening();
     };
@@ -287,7 +288,7 @@ class Game {
       }
     });
     document.addEventListener('pointerlockchange',()=>{
-      if (document.pointerLockElement!==this.canvas) this.mouseFire=false;
+      if (document.pointerLockElement!==this.canvas && this.mousePointer==null) this.mouseFire=false;
     });
 
     window.addEventListener('keydown',e=>{
@@ -371,11 +372,22 @@ class Game {
     });
     this.canvas.addEventListener('pointerdown',e=>{
       this.sound.init();
-      if (e.button!==0) return;
-      if (this.state==='play' && e.pointerType==='touch' && this.mission.rhythm && !this.mission.stageReport) {
-        if (this.touchPointer!=null) return;
-        this.touchPointer=e.pointerId;
-        this.touchFire=this.touchTap=true;
+      if (e.button!==0 || this.dialogOpen) return;
+      if (this.state==='play' && this.mission.rhythm && !this.mission.stageReport) {
+        if (e.pointerType==='touch') {
+          if (this.touchPointer!=null) return;
+          this.touchPointer=e.pointerId;
+          this.touchFire=this.touchTap=true;
+        } else {
+          const panel=this.panelAt(e);
+          if (panel && panel.side!==this.mission.side) {
+            this.jumpToPost(panel.side);
+            return;
+          }
+          if (this.mousePointer!=null) return;
+          this.mousePointer=e.pointerId;
+          this.mouseFire=this.mouseTap=true;
+        }
         this.canvas.setPointerCapture(e.pointerId);
         return;
       }
@@ -437,7 +449,16 @@ class Game {
         this.touchFire=false;
         if (event==='pointercancel') this.touchTap=false;
       }
-      if (e.pointerType!=='touch') this.mouseFire=false;
+      if (this.mousePointer===e.pointerId || (this.mousePointer==null && e.pointerType!=='touch')) {
+        this.mousePointer=null;
+        this.mouseFire=false;
+        if (event==='pointercancel') this.mouseTap=false;
+      }
+    });
+    this.canvas.addEventListener('lostpointercapture',e=>{
+      if (this.mousePointer!==e.pointerId) return;
+      this.mousePointer=null;
+      this.mouseFire=this.mouseTap=false;
     });
     this.canvas.addEventListener('wheel',e=>{
       if (this.state==='hangar') {
@@ -531,6 +552,8 @@ class Game {
   release() {
     this.keys.clear();
     this.mouseFire=this.touchFire=this.padFire=false;
+    this.mousePointer=null;
+    this.mouseTap=false;
     this.touchTap=false;
     this.touchPointer=null;
     this.drag=null;
@@ -789,8 +812,8 @@ class Game {
           const y=Number(pressed('KeyW','ArrowUp'))-Number(pressed('KeyS','ArrowDown'));
           if (x||y) this.bumpAim(x*STEP*1.55,y*STEP*1.2);
         }
-        const firing=this.firingInput() || this.touchTap;
-        this.touchTap=false;
+        const firing=this.firingInput() || this.touchTap || this.mouseTap;
+        this.touchTap=this.mouseTap=false;
         if (!firing) this.releaseFireAfterJump=false;
         this.mission.tick(STEP,this.state==='play' && firing && !this.releaseFireAfterJump,this.state==='demo');
         this.accumulator-=STEP;

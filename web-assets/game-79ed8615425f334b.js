@@ -4813,15 +4813,15 @@ const UI = {
     rhythmFire:'TOQUE AGORA',rhythmQueued:'DISPARO NO PRÓXIMO TEMPO',rhythmShot:'NO RITMO',rhythmBurst:'RAJADA',rhythmCooling:'RESFRIANDO',rhythmEarly:'CEDO DEMAIS',
     rhythmSearch:'BUSCANDO ALVO',rhythmTracking:'RASTREANDO · AGUARDE O ALCANCE',
     tutorial:'TUTORIAL DE ARTILHARIA',tutorialSkip:'ESPAÇO, ENTER, CLIQUE OU TOQUE PARA PULAR',
-    rhythmInstructions:'Quando a mira ficar vermelha, pressione Espaço ou toque na tela. Segure para prolongar a rajada.',
+    rhythmInstructions:'Quando a mira ficar vermelha, pressione Espaço, clique na janela principal ou toque na tela. Segure para prolongar a rajada.',
     lessonScan:['BUSCANDO ALVO','A janela principal segue o posto com a melhor visão de um inimigo.'],
     lessonApproach:['ALVO À VISTA','A mira acompanha o caça desde longe. Espere uma oportunidade de tiro.'],
     lessonTrack:['ESPERE O VERMELHO','O círculo conta o tempo até o disparo. Atirar antes desvia o tiro e atrasa a próxima chance.'],
     lessonEarly:['FORA DO TEMPO · TIRO PERDIDO','O tiro passou longe. A próxima tentativa fica bloqueada por um segundo.'],
     lessonRecover:['PREPARE A PRÓXIMA RAJADA','Espere a mira ficar vermelha.'],
-    lessonCue:['AGORA · MIRA VERMELHA','Pressione Espaço ou toque na tela para disparar.'],
+    lessonCue:['AGORA · MIRA VERMELHA','Pressione Espaço, clique na janela principal ou toque na tela.'],
     lessonFire:['RAJADA NO RITMO','A mira aponta à frente do caça para que as balas o alcancem em movimento.'],
-    lessonKill:['ALVO ABATIDO','Quando a mira ficar vermelha, pressione Espaço ou toque na tela.'],
+    lessonKill:['ALVO ABATIDO','Atire quando a mira ficar vermelha. Segure para prolongar a rajada.'],
     subtitle:'B-17G FLYING FORTRESS · ARTILHARIA DEFENSIVA',
     role:'FUNÇÃO',span:'ENVERGADURA',speed:'VEL. MÁXIMA',weapons:'ARMAMENTO',mesh:'MALHA 3D',cockpitView:'COCKPIT [C]',
     livery:'Pintura [L]',noseMarking:'Pintura do bombardeiro [N]',originalLivery:'Original',modelKeys:'← ↑ ↓ → Selecionar aeronave',hangarKey:'[H] Voltar ao hangar e ao início.',
@@ -4844,8 +4844,10 @@ const UI = {
     historyBombingNotes:'Fontes e notas sobre os bombardeios (em inglês)',
     topScores:'10 MELHORES',player:'JOGADOR',playerName:'Nome para o placar',close:'FECHAR',saveScore:'SALVAR',
     screenKeyboard:'TECLADO NA TELA',keyboardSpace:'ESPAÇO',keyboardDelete:'APAGAR',
-    scoreLoading:'Carregando placar…',scoreEmpty:'Nenhuma pontuação registrada.',scoreOffline:'Abra o jogo pelo servidor para acessar o placar.',
+    scoreLoading:'Carregando placar…',scoreEmpty:'Nenhuma pontuação registrada.',
+    scoreLocal:'Placar deste navegador.',scoreSession:'Placar desta sessão.',
     scoreError:'Placar indisponível. Tente novamente.',scoreSaving:'Salvando…',scoreSaved:'Resultado registrado. O placar mantém seu melhor resultado.',
+    scoreSavedSession:'Resultado registrado nesta sessão.',
     demoButton:'DEMO IA [A]',demo:'DEMO IA',start:'▶ INICIAR COMBATE [ESPAÇO]',missionOver:'MISSÃO ENCERRADA',
     hangar:'HANGAR [H]',retry:'VOAR NOVAMENTE',switchPost:'⇄ TROCAR POSTO [Q]',fire:'🔥 FOGO .50 CAL',
     voice:'VOZ',music:'MÚSICA',on:'LIG.',off:'DESL.',voiceTitle:'Voz do rádio em inglês',triangles:'TRIÂNGULOS',propellers:'HÉLICES',
@@ -4878,15 +4880,15 @@ const UI = {
     rhythmFire:'TAP NOW',rhythmQueued:'SHOT ON THE BEAT',rhythmShot:'ON BEAT',rhythmBurst:'BURST',rhythmCooling:'COOLING',rhythmEarly:'TOO EARLY',
     rhythmSearch:'SCANNING FOR A TARGET',rhythmTracking:'TRACKING · WAIT FOR RANGE',
     tutorial:'GUNNERY TUTORIAL',tutorialSkip:'SPACE, ENTER, CLICK OR TAP TO SKIP',
-    rhythmInstructions:'When the sight turns red, press Space or tap the screen. Hold to extend the burst.',
+    rhythmInstructions:'When the sight turns red, press Space, click the main view, or tap the screen. Hold to extend the burst.',
     lessonScan:['SCANNING FOR A TARGET','The large window follows the station with the best view of an enemy.'],
     lessonApproach:['TARGET IN SIGHT','The sight tracks the fighter at a distance. Wait for a firing opportunity.'],
     lessonTrack:['WAIT FOR RED','The ring counts down to the shot. Firing early throws off the shot and delays the next chance.'],
     lessonEarly:['OFF BEAT · MISSED SHOT','The shot went wide. The next attempt is locked for one second.'],
     lessonRecover:['GET READY FOR THE NEXT BURST','Wait for the sight to turn red.'],
-    lessonCue:['NOW · RED SIGHT','Press Space or tap the screen to fire.'],
+    lessonCue:['NOW · RED SIGHT','Press Space, click the main view, or tap the screen.'],
     lessonFire:['ON-BEAT BURST','The sight leads the fighter so the rounds can meet it in flight.'],
-    lessonKill:['TARGET DOWN','When the sight turns red, press Space or tap the screen.'],
+    lessonKill:['TARGET DOWN','Fire when the sight turns red. Hold to extend the burst.'],
     subtitle:'B-17G FLYING FORTRESS · DEFENSIVE GUNNERY',
     role:'ROLE',span:'WINGSPAN',speed:'TOP SPEED',weapons:'ARMAMENT',mesh:'3D MESH',cockpitView:'COCKPIT [C]',
     livery:'Livery [L]',noseMarking:'Bomber Livery [N]',originalLivery:'Original',modelKeys:'← ↑ ↓ → Select aircraft',hangarKey:'[H] Return to the hangar and start over.',
@@ -4909,8 +4911,10 @@ const UI = {
     historyBombingNotes:'Bombing sources and notes (English)',
     topScores:'TOP 10',player:'PLAYER',playerName:'Leaderboard name',close:'CLOSE',saveScore:'SAVE',
     screenKeyboard:'ON-SCREEN KEYBOARD',keyboardSpace:'SPACE',keyboardDelete:'DELETE',
-    scoreLoading:'Loading leaderboard…',scoreEmpty:'No scores yet.',scoreOffline:'Open the game through its server to use the leaderboard.',
+    scoreLoading:'Loading leaderboard…',scoreEmpty:'No scores yet.',
+    scoreLocal:'Leaderboard for this browser.',scoreSession:'Leaderboard for this session.',
     scoreError:'Leaderboard unavailable. Try again.',scoreSaving:'Saving…',scoreSaved:'Result saved. The leaderboard keeps your best run.',
+    scoreSavedSession:'Result saved for this session.',
     demoButton:'AI DEMO [A]',demo:'AI DEMO',start:'▶ START COMBAT [SPACE]',missionOver:'MISSION OVER',
     hangar:'HANGAR [H]',retry:'FLY AGAIN',switchPost:'⇄ SWITCH STATION [Q]',fire:'🔥 FIRE .50 CAL',
     voice:'VOICE',music:'MUSIC',on:'ON',off:'OFF',voiceTitle:'English radio voice',triangles:'TRIANGLES',propellers:'PROPELLERS',
@@ -5494,6 +5498,8 @@ function drawRadar(ctx,mission,x,y,scale,labels) {
 }
 
 
+const LOCAL_SCORE_KEY = 'b17-gunner-scores';
+
 class Leaderboard {
   constructor(language) {
     this.language=language;
@@ -5507,6 +5513,7 @@ class Leaderboard {
     this.dialogStatus='';
     this.saveStatus='';
     this.result=null;
+    this.sessionScores=false;
 
     for (const button of document.querySelectorAll('[data-score-board]')) button.onclick=()=>this.open();
     this.form.onsubmit=event=>{ event.preventDefault(); this.save(); };
@@ -5541,8 +5548,8 @@ class Leaderboard {
   prepare(result) {
     this.result=result;
     this.form.hidden=!result;
-    this.saveStatus=this.hosted?'':'scoreOffline';
-    this.name.disabled=$('score-submit').disabled=$('score-keyboard-toggle').disabled=!this.hosted;
+    this.saveStatus='';
+    $('score-submit').disabled=false;
     this.showKeyboard(false);
     this.render();
   }
@@ -5555,10 +5562,43 @@ class Leaderboard {
     return scores;
   }
 
+  localScores() {
+    if (this.sessionScores) return this.rows;
+    try {
+      const scores=JSON.parse(localStorage.getItem(LOCAL_SCORE_KEY));
+      if (scores===null) return [];
+      if (Array.isArray(scores)) {
+        return scores.filter(row=>row && typeof row.name==='string' && row.name.length>0 &&
+          Number.isSafeInteger(row.score) && Number.isSafeInteger(row.wave) && row.wave>0);
+      }
+    } catch { /* Use the current board when storage is unavailable. */ }
+    return this.rows;
+  }
+
+  saveLocal(result) {
+    const rows=this.localScores().slice();
+    const key=result.name.toLowerCase();
+    const previous=rows.findIndex(row=>row.name.toLowerCase()===key);
+    if (previous===-1 || result.score>rows[previous].score ||
+        (result.score===rows[previous].score && result.wave>rows[previous].wave)) {
+      if (previous!==-1) rows.splice(previous,1);
+      rows.push(result);
+    }
+    const best=rows.sort((a,b)=>b.score-a.score || b.wave-a.wave).slice(0,10);
+    try {
+      localStorage.setItem(LOCAL_SCORE_KEY,JSON.stringify(best));
+      this.sessionScores=false;
+    } catch {
+      this.sessionScores=true;
+    }
+    return best;
+  }
+
   async open() {
     if (this.isOpen) return;
     this.dialog.showModal();
-    this.dialogStatus=this.hosted?'scoreLoading':'scoreOffline';
+    if (!this.hosted) this.rows=this.localScores();
+    this.dialogStatus=this.hosted?'scoreLoading':this.rows.length?'':'scoreEmpty';
     this.render();
     if (!this.hosted) return;
     try {
@@ -5571,8 +5611,8 @@ class Leaderboard {
   }
 
   async save() {
-    const result=this.result, name=this.name.value.trim();
-    if (!this.hosted || !result || $('score-submit').disabled) return;
+    const result=this.result, name=this.name.value.trim().replace(/\s+/g,' ').normalize('NFC');
+    if (!result || $('score-submit').disabled) return;
     if (!name) {
       this.name.value='';
       this.name.reportValidity();
@@ -5582,10 +5622,11 @@ class Leaderboard {
     this.saveStatus='scoreSaving';
     this.render();
     try {
-      this.rows=await this.request({method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({...result,name})});
+      const entry={...result,name};
+      this.rows=this.hosted?await this.request({method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify(entry)}):this.saveLocal(entry);
       this.dialogStatus='';
-      if (this.result===result) this.saveStatus='scoreSaved';
+      if (this.result===result) this.saveStatus=this.sessionScores?'scoreSavedSession':'scoreSaved';
     } catch {
       if (this.result===result) {
         this.saveStatus='scoreError';
@@ -5604,6 +5645,7 @@ class Leaderboard {
     });
     $('score-rows').replaceChildren(...rows);
     $('score-board-status').textContent=labels[this.dialogStatus] ?? '';
+    $('score-board-notice').textContent=labels[this.hosted?'scoreCasual':this.sessionScores?'scoreSession':'scoreLocal'];
     $('score-save-status').textContent=labels[this.saveStatus] ?? '';
     for (const button of this.keyboard.querySelectorAll('[data-score-label]')) {
       button.setAttribute('aria-label',labels[button.dataset.scoreLabel]);
@@ -5687,6 +5729,8 @@ class Game {
     this.padButtons=[];
     this.padFire=false;
     this.mouseFire=false;
+    this.mouseTap=false;
+    this.mousePointer=null;
     this.touchFire=false;
     this.touchTap=false;
     this.drag=null;
@@ -5789,7 +5833,6 @@ class Game {
 
   setup() {
     $('music-preview').hidden=!this.leaderboard.hosted;
-    $('score-board-notice').hidden=!this.leaderboard.hosted;
     $('opening-screen').onclick=event=>{
       if (!event.target.closest('a')) this.dismissOpening();
     };
@@ -5901,7 +5944,7 @@ class Game {
       }
     });
     document.addEventListener('pointerlockchange',()=>{
-      if (document.pointerLockElement!==this.canvas) this.mouseFire=false;
+      if (document.pointerLockElement!==this.canvas && this.mousePointer==null) this.mouseFire=false;
     });
 
     window.addEventListener('keydown',e=>{
@@ -5985,11 +6028,22 @@ class Game {
     });
     this.canvas.addEventListener('pointerdown',e=>{
       this.sound.init();
-      if (e.button!==0) return;
-      if (this.state==='play' && e.pointerType==='touch' && this.mission.rhythm && !this.mission.stageReport) {
-        if (this.touchPointer!=null) return;
-        this.touchPointer=e.pointerId;
-        this.touchFire=this.touchTap=true;
+      if (e.button!==0 || this.dialogOpen) return;
+      if (this.state==='play' && this.mission.rhythm && !this.mission.stageReport) {
+        if (e.pointerType==='touch') {
+          if (this.touchPointer!=null) return;
+          this.touchPointer=e.pointerId;
+          this.touchFire=this.touchTap=true;
+        } else {
+          const panel=this.panelAt(e);
+          if (panel && panel.side!==this.mission.side) {
+            this.jumpToPost(panel.side);
+            return;
+          }
+          if (this.mousePointer!=null) return;
+          this.mousePointer=e.pointerId;
+          this.mouseFire=this.mouseTap=true;
+        }
         this.canvas.setPointerCapture(e.pointerId);
         return;
       }
@@ -6051,7 +6105,16 @@ class Game {
         this.touchFire=false;
         if (event==='pointercancel') this.touchTap=false;
       }
-      if (e.pointerType!=='touch') this.mouseFire=false;
+      if (this.mousePointer===e.pointerId || (this.mousePointer==null && e.pointerType!=='touch')) {
+        this.mousePointer=null;
+        this.mouseFire=false;
+        if (event==='pointercancel') this.mouseTap=false;
+      }
+    });
+    this.canvas.addEventListener('lostpointercapture',e=>{
+      if (this.mousePointer!==e.pointerId) return;
+      this.mousePointer=null;
+      this.mouseFire=this.mouseTap=false;
     });
     this.canvas.addEventListener('wheel',e=>{
       if (this.state==='hangar') {
@@ -6145,6 +6208,8 @@ class Game {
   release() {
     this.keys.clear();
     this.mouseFire=this.touchFire=this.padFire=false;
+    this.mousePointer=null;
+    this.mouseTap=false;
     this.touchTap=false;
     this.touchPointer=null;
     this.drag=null;
@@ -6403,8 +6468,8 @@ class Game {
           const y=Number(pressed('KeyW','ArrowUp'))-Number(pressed('KeyS','ArrowDown'));
           if (x||y) this.bumpAim(x*STEP*1.55,y*STEP*1.2);
         }
-        const firing=this.firingInput() || this.touchTap;
-        this.touchTap=false;
+        const firing=this.firingInput() || this.touchTap || this.mouseTap;
+        this.touchTap=this.mouseTap=false;
         if (!firing) this.releaseFireAfterJump=false;
         this.mission.tick(STEP,this.state==='play' && firing && !this.releaseFireAfterJump,this.state==='demo');
         this.accumulator-=STEP;

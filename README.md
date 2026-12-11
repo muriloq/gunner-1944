@@ -6,7 +6,7 @@ Serve the repository root over HTTP to play the web build. For a single file you
 
 Use **Livery** to compare the reference-based paint schemes with the original model finishes. The P‑47D includes three named schemes. [Paint references and generation prompts](assets/liveries/README.md)
 
-**When the sight turns red, press Space or tap the screen to fire.**
+**When the sight turns red, press Space, click the main view, or tap the screen to fire. Hold to extend the burst.**
 
 From the hangar, press **Space**, click or tap the aircraft view, or use **Start Combat**. Drag the view to rotate the model. In the AI demo, **Space** or a click on the view returns you to the hangar.
 
@@ -161,7 +161,7 @@ Each nonlethal hit from a gunner or escort earns 25 points. In the campaign, onl
 
 Hit captions and kill credit follow the original shooter, including rounds that land after the player switches stations. The player or focused demo gunner earns an extra **50 points × the target's spawn wave** for each additional fighter destroyed in the same burst or within **1.25 seconds** of their previous kill. The radio reports the final count and the mission summary itemizes the bonus.
 
-At the end of a campaign run, enter a name with your keyboard or use the on-screen keyboard. The server saves the score and final wave. **Top 10** displays the best result for each name, ordered by score, then final wave and earliest submission. The development server stores self-reported results in SQLite. The public static build omits the shared scoreboard.
+At the end of a campaign run, enter a name with your keyboard or use the on-screen keyboard. **Top 10** saves the score and final wave and displays the best result for each name, ordered by score, final wave, and earliest submission. GitHub Pages and the offline edition store scores in the current browser. The Python server shares its leaderboard across players and stores self-reported results in SQLite.
 
 ## Campaign stages
 
