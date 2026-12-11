@@ -1,6 +1,7 @@
 const UI = {
   'pt-BR': {
     stageContinue:'CONTINUAR',stageScoreLabel:'BÔNUS DA ETAPA',multikillBonus:'BÔNUS POR ABATES EM SÉRIE',
+    stageClock:(from,to)=>`Hora da missão  ${from} → ${to}`,
     stageAccomplished:wave=>`Missão cumprida na onda ${wave}`,
     stageBombing:(count,total)=>`BOMBARDEIO · ${count}/${total} LANÇAMENTOS`,
     bombRelease:(count,total)=>`${count}/${total} BOMBAS DE 500 lb`,archivePhoto:'FOTO DE ÉPOCA · USAAF',
@@ -50,6 +51,7 @@ const UI = {
   },
   en: {
     stageContinue:'CONTINUE',stageScoreLabel:'STAGE BONUS',multikillBonus:'MULTI-KILL BONUS',
+    stageClock:(from,to)=>`Mission time  ${from} → ${to}`,
     stageAccomplished:wave=>`Mission accomplished at wave ${wave}`,
     stageBombing:(count,total)=>`BOMB RUN · ${count}/${total} RELEASED`,
     bombRelease:(count,total)=>`${count}/${total} BOMBS · 500 lb EACH`,archivePhoto:'WARTIME PHOTO · USAAF',

@@ -23,6 +23,7 @@ const ENEMY_FIRE_CONE = radians(12);
 const THREAT_LOOKAHEAD = 2;
 const THREAT_TIE = .15;
 const WAVES_PER_STAGE = 10;
+const MISSION_START_HOUR = 6, STAGE_HOURS = 2, STAGE_TIME_LAPSE = 2.5;
 const STATION_DWELL = 2;
 const BOMBER_SCORE_BONUS = 200, ESCORT_SCORE_BONUS = 100;
 const BOMBER_REPAIR_RATE = 10, ESCORT_REPAIR_RATE = 5, REPAIR_CAP = 50;
@@ -439,6 +440,12 @@ class Mission {
   get lossPoints() { return this.wingLosses*WING_LOSS_POINTS+this.escortLosses*ESCORT_LOSS_POINTS; }
 
   get score() { return this.killPoints+this.hitPoints+this.multikillPoints+this.stageBonus-this.lossPoints; }
+  get stageHour() { return MISSION_START_HOUR+(this.stage-1)*STAGE_HOURS; }
+  get timeLapse() {
+    const start=this.stageReport?.timeLapseAt;
+    return start===undefined?0:clamp((this.time-start)/STAGE_TIME_LAPSE,0,1);
+  }
+  get missionHour() { return this.stageHour+STAGE_HOURS*smooth(this.timeLapse); }
 
   get bombers() { return [this.player,...this.wingmen.filter(a=>a.hp>0)]; }
 
@@ -502,7 +509,7 @@ class Mission {
     this.closeCombatRadio();
   }
 
-  advanceBombRun(dt,announce) {
+  advanceBombRun(dt) {
     const report=this.stageReport;
     if (report.ready) return;
     if (this.radio.length && this.time>=this.radioUntil) {
@@ -521,7 +528,8 @@ class Mission {
     if (this.time<report.nextRelease) return;
     const bomber=report.releasing?.bomber || report.bombers[report.index];
     if (!bomber) {
-      report.ready=true;
+      report.timeLapseAt??=this.time;
+      report.ready=this.timeLapse===1;
       return;
     }
     const release=report.releasing??={bomber,count:0,startedAt:this.time};
@@ -536,7 +544,7 @@ class Mission {
     const [callsign,name]=bomber.callsign;
     const type=bomber.key==='B24J'?'B-24':'B-17';
     this.broadcast({en:`${type} ${name}, bombs away!`,pt:`${type} ${name}, bombas lançadas!`,
-      clips:announce?[`bomber-${callsign}`,'bombs-0']:[]});
+      clips:[`bomber-${callsign}`,'bombs-0']});
     report.lastRelease=release;
     report.releasing=null;
     report.index++;
@@ -1325,7 +1333,7 @@ class Mission {
           rhythmIntercept(position,target.vel,target.turnRate || 0,bore):
           transform(root,direction(angles[0]+POST_HEADING[side],angles[1]),0);
         angles=postAngles(side,inversePoint(root,V.add(this.player.pos,leadDirection)));
-        marker={aim:V.add(bore.from,V.scale(leadDirection,range)),contact:position};
+        marker={id:target.id,aim:V.add(bore.from,V.scale(leadDirection,range)),contact:position};
       }
       if (!inSector(angles) || (!isSperryPost(side) && postAimRatio(side,angles)>=.9997)) return null;
       return {angles,range,marker};
@@ -1378,7 +1386,7 @@ class Mission {
       }
       return false;
     }
-    const aim=armed && (a.clear || rhythm)?solution(rhythm?{pos:a.aircraft.pos,vel:a.aircraft.vel,time:t,
+    const aim=armed && (a.clear || rhythm)?solution(rhythm?{id:a.id,pos:a.aircraft.pos,vel:a.aircraft.vel,time:t,
       turnRate:a.aircraft.turnRate}:a,rhythm):null;
     const eligible=Boolean(aim && a.clear && aim.range<=DEFENSIVE_RANGE);
     const contact=rhythm && armed?{id:a.id,range:aim?.range ?? V.length(V.sub(a.aircraft.pos,this.player.pos)),
@@ -1429,7 +1437,7 @@ class Mission {
     this.time+=dt;
     this.shake=Math.max(0,this.shake-dt*2.1);
     if (this.stageReport) {
-      this.advanceBombRun(dt,auto);
+      this.advanceBombRun(dt);
       return;
     }
     this.updateFlight(dt);

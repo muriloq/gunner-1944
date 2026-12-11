@@ -1,6 +1,17 @@
 const $ = id => document.getElementById(id);
 const unpack = data => Uint8Array.from(atob(data), byte => byte.charCodeAt(0));
 
+function solarLighting(hour) {
+  // Stylized mid-latitude arc. East is +X and north is +Z.
+  const angle=radians((hour%24-12)*15);
+  const direction=[-Math.sin(angle),.82*Math.cos(angle),-Math.sqrt(1-.82**2)*Math.cos(angle)];
+  const elevation=direction[1];
+  const daylight=smooth(clamp((elevation+.19)/.38,0,1));
+  const warmth=(1-smooth(clamp(Math.abs(elevation)/.32,0,1)))*smooth(clamp((elevation+.21)/.17,0,1));
+  return {direction,daylight,warmth,direct:smooth(clamp((elevation+.016)/.12,0,1))};
+}
+const DAYLIGHT = solarLighting(12);
+
 function animationPose(pose, channels, time) {
   for (const {times, values, node, path} of channels) {
     const t = time % times[times.length-1];
@@ -69,7 +80,8 @@ class V7Renderer {
       varying vec3 N, P, local, localNormal;
       varying vec2 UV;
       uniform vec4 color;
-      uniform vec3 eye, emissive;
+      uniform vec3 eye, emissive, sunDirection;
+      uniform vec3 solar; // daylight, warmth, direct light
       uniform sampler2D tex, finishMap, normalMap, liveryMap;
       uniform mat4 world;
       uniform vec4 finish, liveryCoat;
@@ -147,18 +159,21 @@ class V7Renderer {
           n=normalize(n*max(bump.z,.1)+normalScale*scale*(tangent*bump.x+bitangent*bump.y));
         }
         #endif
-        vec3 sun = normalize(hangarView?vec3(-.62,.79,.32):vec3(-.4,.82,.45));
+        vec3 sun = hangarView?normalize(vec3(-.62,.79,.32)):sunDirection;
+        float direct=hangarView?1.0:solar.z;
+        vec3 sunlight=mix(vec3(1.0),vec3(1.0,.69,.44),solar.y*.63);
         bool surfaced=finish.x>0.0;
         vec2 grain=vec2(.5);
         if (surfaced && normalScale==0.0) grain=sampleFinish(n);
-        float lit = .48+.53*max(0.0,dot(n,sun))+.13*max(0.0,dot(n,normalize(vec3(.8,-.4,-.4))));
+        float lit = mix(.18,.48,solar.x)+.53*direct*max(0.0,dot(n,sun))
+          +mix(.06,.13,solar.x)*max(0.0,dot(n,normalize(vec3(.8,-.4,-.4))));
         if (hangarView) {
           vec3 rimLight=normalize(vec3(.71,.37,-.83));
           lit=.32+.58*max(0.0,dot(n,sun))+.24*max(0.0,dot(n,rimLight))
             +.12*smoothstep(-1.0,1.0,n.y);
         }
         if (cockpitView) lit+=.33+.13*max(0.0,dot(n,v));
-        float sheen = pow(max(0.0,dot(n,normalize(sun+v))),26.0)*.15;
+        float sheen = pow(max(0.0,dot(n,normalize(sun+v))),26.0)*.15*direct;
         vec3 c = color.rgb;
         float pattern = smoothstep(-.12,.22, sin(local.x*1.9 + sin(local.z*1.7))*sin(local.z*2.4-local.x*.6));
         if (hangarView && (paint==1 || paint==2 || paint==4)) {
@@ -189,7 +204,7 @@ class V7Renderer {
           float roughness=clamp(finish.z+(grain.y-.5)*.52,.12,.96);
           float metal=finish.w;
           float halfAngle=max(0.0,dot(n,normalize(sun+v)));
-          float sparkle=pow(halfAngle,mix(104.0,6.0,roughness));
+          float sparkle=pow(halfAngle,mix(104.0,6.0,roughness))*direct;
           vec3 reflected=reflect(-v,n);
           float reflection=smoothstep(-.32,.85,reflected.y);
           if (hangarView) {
@@ -203,24 +218,25 @@ class V7Renderer {
         } else {
           c=c*lit+vec3(sheen);
         }
-        c+=emissive;
+        c=c*sunlight+emissive;
         float alpha = color.a * sampleColor.a;
         if (glass>0.0) {
           vec3 reflected = reflect(-v,n);
           float facing = clamp(dot(n,v),0.0,1.0);
           float fresnel = .04+.96*pow(1.0-facing,5.0);
           float sunAngle = max(0.0,dot(reflected,sun));
-          float halo = pow(sunAngle,18.0);
-          float glint = pow(sunAngle,105.0);
+          float halo = pow(sunAngle,18.0)*direct;
+          float glint = pow(sunAngle,105.0)*direct;
           float horizon = pow(max(0.0,1.0-abs(reflected.y)),11.0);
           vec3 skyReflection = mix(vec3(.78,.83,.80),vec3(.30,.53,.76),smoothstep(-.2,.75,reflected.y));
+          skyReflection *= mix(vec3(.20,.28,.48),sunlight,solar.x);
           c = mix(c,skyReflection,.35+fresnel*.48)
-            + glass*(vec3(.59,.70,.78)*(.23*horizon)+vec3(1.0,.88,.70)*(.40*halo+glint));
+            + glass*(vec3(.59,.70,.78)*(.23*horizon*solar.x)+sunlight*vec3(1.0,.88,.70)*(.40*halo+glint));
           alpha = clamp(alpha*.58+glass*(.27*fresnel+.07*horizon+.11*halo+.35*glint),0.0,.69);
         }
         float distance = length(P-eye);
         float fog = smoothstep(210.0,3400.0,distance);
-        c = mix(c,vec3(.46,.60,.67),fog*.83);
+        c = mix(c,mix(vec3(.07,.11,.21),vec3(.46,.60,.67),solar.x)*sunlight,fog*.83);
         if (crt) c = vec3(.16,1.0,.43)*(dot(c,vec3(.2126,.7152,.0722))*.86);
         if (contactMark==2) {
           c=mix(c,vec3(.12,.47,1.0),smoothstep(130.0,255.0,distance));
@@ -232,7 +248,8 @@ class V7Renderer {
       'attribute vec2 p; varying vec2 screen; void main(){screen=p;gl_Position=vec4(p,0.,1.);}',
       `precision highp float;
        varying vec2 screen;
-       uniform vec3 forward, right, up, cloudEye;
+       uniform vec3 forward, right, up, cloudEye, sunDirection;
+       uniform vec3 solar;
        uniform float aspect, time, halfView;
        uniform bool crt, hangar;
        uniform sampler2D cloudField;
@@ -248,11 +265,13 @@ class V7Renderer {
          uv-=ray.xz*depth*(240./(18400.*max(.16,abs(ray.y))));
          density=mix(density,texture2D(cloudField,uv).r,.70);
          float swell=smoothstep(coverage-.035,coverage+.105,density);
-         float towardSun=texture2D(cloudField,uv+vec2(-.008,.009)).r;
+         float towardSun=texture2D(cloudField,uv+sunDirection.xz*.012).r;
          float light=clamp(.70+(density-towardSun)*4.9,0.,1.);
          vec3 color=mix(vec3(.53,.64,.73),vec3(1.,.985,.94),light);
          float haze=smoothstep(5000.,42000.,distance);
          color=mix(color,vec3(.76,.82,.85),haze*.80);
+         color*=mix(vec3(.19,.26,.46),vec3(1.),solar.x);
+         color=mix(color,color*vec3(1.22,.68,.47),solar.y*(.46+light*.49));
          return vec4(color,swell*(1.-smoothstep(15000.,58000.,distance)));
        }
 
@@ -260,15 +279,28 @@ class V7Renderer {
          vec3 d=normalize(forward+halfView*(screen.x*aspect*right+screen.y*up));
          vec3 c=mix(vec3(.54,.64,.69),vec3(.76,.82,.86),smoothstep(-.86,-.045,d.y));
          c=mix(c,vec3(.20,.41,.65),smoothstep(-.02,.73,d.y));
-         if(!hangar && abs(d.y)>.002){
-           vec4 lower=cloudLayer(d,1900.,vec2(.26,.53),.41);
-           vec4 upper=cloudLayer(d,3400.,vec2(.71,.12),.50);
-           if (d.y<0.) {
-             c=mix(c,lower.rgb,lower.a);
-             c=mix(c,upper.rgb,upper.a);
-           } else {
-             c=mix(c,upper.rgb,upper.a);
-             c=mix(c,lower.rgb,lower.a);
+         if(!hangar){
+           c=mix(mix(vec3(.073,.098,.19),vec3(.016,.027,.068),
+             smoothstep(-.10,.76,d.y)),c,solar.x);
+           float facing=clamp(dot(d,sunDirection),0.,1.);
+           float horizon=exp(-6.5*abs(d.y));
+           vec3 amber=vec3(1.,.36,.13);
+           c=mix(c,amber,solar.y*horizon*(.16+.59*pow(facing,3.)));
+           vec3 sunColor=mix(vec3(1.,.96,.81),vec3(1.,.56,.23),solar.y*.76);
+           float aboveHorizon=smoothstep(-.012,.002,sunDirection.y);
+           float disc=smoothstep(.99989,.99996,facing);
+           float glare=.56*pow(facing,410.)+.24*pow(facing,30.);
+           c+=sunColor*(glare+2.2*disc)*aboveHorizon;
+           if(abs(d.y)>.002){
+             vec4 lower=cloudLayer(d,1900.,vec2(.26,.53),.41);
+             vec4 upper=cloudLayer(d,3400.,vec2(.71,.12),.50);
+             if (d.y<0.) {
+               c=mix(c,lower.rgb,lower.a);
+               c=mix(c,upper.rgb,upper.a);
+             } else {
+               c=mix(c,upper.rgb,upper.a);
+               c=mix(c,lower.rgb,lower.a);
+             }
            }
          }
          if(hangar)c=mix(vec3(.035,.066,.062),vec3(.23,.36,.32),max(0.,1.-length(screen*vec2(.63,.72))));
@@ -278,9 +310,10 @@ class V7Renderer {
     this.a = Object.fromEntries(['position','normal','uv'].map(k => [k,gl.getAttribLocation(this.program,k)]));
     this.u = Object.fromEntries(['vp','world','eye','color','emissive','tex','textured','crt','paint','glass','normalMap','normalScale',
       'contactMark','finish','finishMap','cylindricalFinish','hangarView','cockpitView',
-      'liveryMap','liveryCoat','liveryProjection'].map(k => [k,gl.getUniformLocation(this.program,k)]));
+      'liveryMap','liveryCoat','liveryProjection','sunDirection','solar'].map(k => [k,gl.getUniformLocation(this.program,k)]));
     this.skyA = gl.getAttribLocation(this.skyProgram, 'p');
-    this.skyU = Object.fromEntries(['forward','right','up','cloudEye','cloudField','aspect','time','halfView','crt','hangar'].map(k => [k,gl.getUniformLocation(this.skyProgram,k)]));
+    this.skyU = Object.fromEntries(['forward','right','up','cloudEye','cloudField','aspect','time','halfView','crt','hangar',
+      'sunDirection','solar'].map(k => [k,gl.getUniformLocation(this.skyProgram,k)]));
     this.skyTriangle = this.buffer(new Float32Array([-1,-1,3,-1,-1,3]));
     this.cloudField = this.cloudTexture();
     const finishes={...CABIN_FINISHES,...HANGAR_FINISHES};
@@ -620,7 +653,7 @@ class V7Renderer {
     gl.enableVertexAttribArray(index);
   }
 
-  begin(eye, forward, up, crt, time, hangar, panel=null, reuseScene=false,cloudEye=eye) {
+  begin(eye, forward, up, crt, time, hangar, panel=null, reuseScene=false,cloudEye=eye,lighting=DAYLIGHT) {
     const gl = this.gl, c = this.canvas;
     const dpr = window.devicePixelRatio || 1;
     const w = Math.max(1,Math.round(c.clientWidth*dpr)), h = Math.max(1,Math.round(c.clientHeight*dpr));
@@ -642,6 +675,8 @@ class V7Renderer {
     const u = this.skyU, fov=panel?.fov ?? (hangar?HANGAR_FOV:FOV);
     gl.uniform3fv(u.forward,forward); gl.uniform3fv(u.right,right); gl.uniform3fv(u.up,vertical);
     gl.uniform3fv(u.cloudEye,cloudEye);
+    gl.uniform3fv(u.sunDirection,lighting.direction);
+    gl.uniform3f(u.solar,lighting.daylight,lighting.warmth,lighting.direct);
     gl.bindTexture(gl.TEXTURE_2D,this.cloudField);
     gl.uniform1i(u.cloudField,0);
     gl.uniform1f(u.aspect,viewWidth/viewHeight); gl.uniform1f(u.time,time); gl.uniform1i(u.crt,crt); gl.uniform1i(u.hangar,hangar);
@@ -656,6 +691,8 @@ class V7Renderer {
       [0,4,8,12].map(col=>vp[3+col]+sign*vp[i+col]))):null;
     gl.uniformMatrix4fv(this.u.vp,false,vp);
     gl.uniform3fv(this.u.eye,eye);
+    gl.uniform3fv(this.u.sunDirection,lighting.direction);
+    gl.uniform3f(this.u.solar,lighting.daylight,lighting.warmth,lighting.direct);
     gl.uniform1i(this.u.crt,crt);
     gl.uniform1i(this.u.hangarView,hangar);
     gl.uniform1i(this.u.tex,0);

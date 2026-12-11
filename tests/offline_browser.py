@@ -265,7 +265,7 @@ CORE = r"""() => {
     r.gl.readPixels(g.canvas.width>>1,g.canvas.height>>1,1,1,r.gl.RGBA,r.gl.UNSIGNED_BYTE,pixel);
     return pixel[0]+pixel[1]+pixel[2];
   };
-  const sunNormal=V.unit(V.add([0,0,-1],V.unit([-.4,.82,.45])));
+  const sunNormal=V.unit(V.add([0,0,-1],DAYLIGHT.direction));
   check(shine(sunNormal,1)>shine(sunNormal,0)+50 && shine(sunNormal,1)>shine([0,0,-1],1)+50,
     'glass produces a stronger reflection only at the specular angle');
   const silhouette=shape(r,[.3,.3,.3,1],geo=>geo.quad([-8,-8,0],[8,-8,0],[8,8,0],[-8,8,0]));
@@ -1161,9 +1161,11 @@ CORE = r"""() => {
   check(demoSight.demoMissShown && demoSight.telemetry.playerHits>0,'the focused demo demonstrates a miss and then lands a timed burst');
 
   const bombingCalls=[];
-  const campaign=new Mission(c,{...sounds,radioCall(){throw Error('bomb release must not use voice');}},777,CAMPAIGN_RULES);
-  const broadcast=campaign.broadcast.bind(campaign);
-  campaign.broadcast=call=>{ bombingCalls.push(call); broadcast(call); };
+  const campaignBombCallDuration=4;
+  const campaign=new Mission(c,{...sounds,radioCall(text,{clips}) {
+    bombingCalls.push({text,clips,time:campaign.time});
+    return campaignBombCallDuration;
+  }},777,CAMPAIGN_RULES);
   campaign.rhythm=new RhythmFire(CAMPAIGN_RULES.tapWindow);
   campaign.integrity=44;
   campaign.wingmen[0].hp=0;
@@ -1176,12 +1178,16 @@ CORE = r"""() => {
   campaign.tick(STEP,false,false);
   check(campaign.stageReport?.wave===10 && campaign.groups.length===0 && campaign.wave===10,
     'the tenth wave ends in a bomb run before wave eleven can spawn');
-  for (let i=0;i<2000 && !campaign.stageReport.ready;i++) campaign.tick(STEP,false,false);
+  check(campaign.missionHour===6,'the first stage begins at sunrise');
+  for (let i=0;i<2000 && !campaign.stageReport.timeLapseAt;i++) campaign.tick(STEP,false,false);
   const report=campaign.stageReport;
-  check(report.ready && report.index===2 && bombingCalls.length===2 &&
-    report.lastRelease.count===12 && bombingCalls.every(call=>call.en.startsWith('B-17 ') &&
-      call.en.endsWith('bombs away!') && !call.clips?.length),
-    'each surviving bomber shows a caption on release');
+  check(!report.ready && campaign.missionHour===6 && report.index===2 && bombingCalls.length===2 &&
+    report.lastRelease.count===12 && bombingCalls.every(({text,clips},i)=>text.startsWith('B-17 ') &&
+      text.endsWith('bombs away!') && clips[0]===`bomber-${report.bombers[i].callsign[0]}` &&
+      clips[1]==='bombs-0' && clips.every(key=>RADIO_VOICES[key])) &&
+    bombingCalls[1].time>=bombingCalls[0].time+campaignBombCallDuration &&
+    report.timeLapseAt>=bombingCalls[1].time+campaignBombCallDuration,
+    'campaign bombers announce their releases without interrupting each other or the final recording');
   check(report.scoreBonus===500 && report.repairRate===25 && report.repair===14 && report.after===58,
     'survivors award the exact score and partial hull repair shown in the report');
   g.start(false);
@@ -1199,13 +1205,21 @@ CORE = r"""() => {
   check(BOMBER_MARKINGS.shoo.portrait && BOMBER_MARKINGS.lace.portrait && BOMBER_MARKINGS.war.portrait &&
     BOMBER_MARKINGS.virginia.side===1 && BOMBER_MARKINGS.ronnie.block,
     'the roster distinguishes portraits, starboard artwork, and lettering-only noses');
+  for (let i=0;i<120;i++) campaign.tick(STEP,false,false);
+  check(campaign.missionHour>6 && campaign.missionHour<8 && !report.ready,
+    'the two-hour time-lapse advances the mission clock smoothly');
+  for (let i=0;i<240 && !report.ready;i++) campaign.tick(STEP,false,false);
+  check(report.ready && campaign.missionHour===8 && missionClock(24)==='00:00',
+    'the mission clock advances exactly two hours and wraps after midnight');
   g.showStageReport();
   check($('stage-title').textContent==='Mission accomplished at wave 10' &&
+    $('stage-results').textContent.includes('06:00 → 08:00') &&
     $('stage-results').textContent.includes('58%') && $('stage-formation').textContent.includes('4 bombers · 3 escort fighters'),
     'the new stage window shows the bonus calculation and next formation');
   $('btn-stage-continue').click();
   check(g.state==='play' && !campaign.startNextStage() && campaign.integrity===58 &&
-    campaign.wave===11 && campaign.stage===2 && campaign.bombers.length===4 && campaign.escorts.length===3 &&
+    campaign.wave===11 && campaign.stage===2 && campaign.missionHour===8 &&
+    campaign.bombers.length===4 && campaign.escorts.length===3 &&
     campaign.escorts.every(plane=>!oldEscortIds.includes(plane.id)) && campaign.enemies.length===6,
     'stage two restarts the wave pattern with reinforcements and never applies the award twice');
   check(campaign.score===200 && campaign.guns[-1].ammo===600 && turretDisabled(campaign.guns[1]),
@@ -1283,7 +1297,7 @@ CORE = r"""() => {
   demoCampaign.wave=10;
   demoCampaign.nextWave=0;
   const releasedLoads=new Set();
-  for (let i=0;i<2200 && !demoCampaign.stageReport?.ready;i++) {
+  for (let i=0;i<2600 && !demoCampaign.stageReport?.ready;i++) {
     demoCampaign.tick(STEP,false,true);
     if (demoCampaign.stageReport?.lastRelease) {
       const {bomber,count}=demoCampaign.stageReport.lastRelease;
@@ -1504,6 +1518,30 @@ CORE = r"""() => {
     'imminent threat arrows converge on twelve and six');
   check(projectedShot && hudText.includes('ON BEAT') && m.rhythm.shotSide===null,
     'the firing cue projects the world-space aim point and lasts one render');
+  const forward=V.scale(sightCamera.forward,610);
+  const right=V.unit(V.cross(sightCamera.up,sightCamera.forward));
+  const threatAt=(id,lateral,target,eta)=>{
+    const pos=V.add(sightCamera.eye,V.add(forward,V.scale(right,lateral)));
+    const threat=aircraft(id,'BF109',pos,0,140);
+    threat.threat={eta,target};
+    return threat;
+  };
+  const wingThreat=threatAt('wing-threat',-100,m.wingmen[0].id,1);
+  const escortThreat=threatAt('escort-threat',100,m.escorts[0].id,0);
+  const farThreat=threatAt('offscreen-threat',2500,m.escorts[0].id,0);
+  const originalGroups=m.groups, originalTriangles=g.drawAimTriangles;
+  const warningTriangles=[];
+  m.groups=[{members:[wingThreat,escortThreat,farThreat]}];
+  g.drawAimTriangles=function(x,y,radius,urgency,color,size) {
+    if (size===.65) warningTriangles.push({radius,urgency});
+    originalTriangles.call(this,x,y,radius,urgency,color,size);
+  };
+  g.render();
+  g.drawAimTriangles=originalTriangles;
+  m.groups=originalGroups;
+  check(warningTriangles.length===2 && warningTriangles[0].radius>warningTriangles[1].radius &&
+    warningTriangles[1].urgency===1,
+    'visible attacks on a wing bomber and an escort get closing triangles in the active view '+JSON.stringify(warningTriangles));
   g.ctx.fillText=fill;
   check(hudText.some(label=>label.includes('SCORE 0')) && ['AIR SPEED','ATTITUDE','HOSTILE','ALLY FTR','ALLY BMB','English sample']
     .every(label=>hudText.includes(label)) && !hudText.includes(m.call.pt),'English HUD and radio captions');
@@ -1650,8 +1688,8 @@ CORE = r"""() => {
     check(marked.every((pixel,i)=>baseline[i]!==0xff182010 || pixel===baseline[i]),
       'impact dots stay inside the attitude model silhouette');
   }
-  const skyAt=(world,hangar=false)=>{
-    r.begin([0,0,0],V.unit([.3,-.85,.2]),UP,false,0,hangar,null,false,world);
+  const skyAt=(world,hangar=false,forward=V.unit([.3,-.85,.2]),lighting=DAYLIGHT)=>{
+    r.begin([0,0,0],forward,UP,false,0,hangar,null,false,world,lighting);
     const patch=new Uint8Array(72*72*4);
     gl.readPixels(Math.floor(g.canvas.width/2)-36,Math.floor(g.canvas.height/2)-36,72,72,gl.RGBA,gl.UNSIGNED_BYTE,patch);
     return patch;
@@ -1663,6 +1701,22 @@ CORE = r"""() => {
   const hangarSky=skyAt([0,5150,0],true);
   check(skyAt([1500,5150,1200],true).every((value,i)=>value===hangarSky[i]),
     'hangar background is independent of the flight sky');
+  const skyColor=(hour,forward)=>{
+    const pixel=skyAt([0,5150,0],false,forward,solarLighting(hour));
+    const center=(36*72+36)*4;
+    return Array.from(pixel.slice(center,center+3));
+  };
+  const dawn=solarLighting(6), dusk=solarLighting(18);
+  const dawnGlare=skyColor(6,V.unit([1,.06,0]));
+  const awayFromDawn=skyColor(6,V.unit([-1,.06,0]));
+  const duskGlare=skyColor(18,V.unit([-1,.06,0]));
+  check(dawn.direction[0]>.99 && dusk.direction[0]<-.99 &&
+    skyColor(6,dawn.direction)[0]===255 && dawnGlare[0]>awayFromDawn[0]+70 &&
+    duskGlare[0]>duskGlare[2]+65,
+    'the visible sun and warm directional glare move from east at sunrise to west at sunset');
+  const zenith=V.unit([0,1,.1]);
+  check(skyColor(0,zenith)[2]<skyColor(12,zenith)[2]*.3,
+    'the sky darkens after sunset');
   g.mission=points;
   g.finish();
   const summary=$('go-stats').innerText;

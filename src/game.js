@@ -1,6 +1,5 @@
 const URL_OPTIONS = new URLSearchParams(location.search);
 const RING_RAD = .035; // Small-angle approximation to the period 35-mil reference.
-const smooth = t => t*t*(3-2*t);
 const AUTO_ZOOM = 3.5;
 const ZOOM_DURATION = .300;
 const ZOOM_ACQUIRE = Math.cos(radians(4));
@@ -11,6 +10,11 @@ const STATION_PANEL_ORDER = [1,CHIN_POST,-1,DORSAL_POST,0,BALL_POST];
 const HANGAR_MODELS=Object.keys(AIRCRAFT_SPECS);
 const STAGE_MUSIC=['raf-march','liberty-bell','holst-march'];
 const CONTROLLER_STATION_BUTTONS = [0,1,2,3,5,4]; // A, B, X, Y, RB, LB
+
+function missionClock(hour) {
+  const minutes=Math.floor(hour*60+1e-6)%1440;
+  return [Math.floor(minutes/60),minutes%60].map(value=>String(value).padStart(2,'0')).join(':');
+}
 const CONTROLLER_STATION_LABELS = ['A','B','X','Y','RB','LB'];
 const THREAT_TRIANGLE_ANGLES = [-.75,-.25,.25,.75];
 
@@ -505,6 +509,7 @@ class Game {
     const format=value=>value.toLocaleString(this.language,{maximumFractionDigits:1});
     $('stage-title').textContent=l.stageAccomplished(report.wave);
     $('stage-results').textContent=[
+      l.stageClock(missionClock(m.stageHour),missionClock(m.missionHour)),
       l.stageSurvivors(bombers,report.escorts),
       l.stageScore(bombers,report.escorts,format(report.scoreBonus),BOMBER_SCORE_BONUS,ESCORT_SCORE_BONUS),
       l.stageRepair(bombers,report.escorts,report.repairRate,REPAIR_CAP,BOMBER_REPAIR_RATE,ESCORT_REPAIR_RATE),
@@ -678,20 +683,27 @@ class Game {
 
   renderBombRun() {
     const m=this.mission, report=m.stageReport, r=this.renderer, l=this.labels;
+    const hour=m.missionHour, lighting=solarLighting(hour);
     const ctx=this.ctx, w=this.hud.clientWidth, h=this.hud.clientHeight, dpr=devicePixelRatio||1;
     const origin=m.player.pos;
     const formation=report.bombers.map(plane=>V.sub(plane.pos,origin));
     const release=report.releasing || report.lastRelease;
+    const clockRunning=report.timeLapseAt!==undefined;
     const center=V.scale(formation.reduce(V.add),1/formation.length);
     const span=Math.max(25,...formation.map(point=>V.length(V.sub(point,center))));
-    const wideEye=V.add(center,V.scale(V.unit([-1,.58,.8]),80+span*(w<h?4.0:2.35)));
+    const distance=80+span*(w<h?4.0:2.35);
+    // Pull back after the final call and frame the horizon behind the formation.
+    const [sunX,,sunZ]=lighting.direction;
+    const shift=smooth(clamp(m.timeLapse*4,0,1));
+    const wideDirection=V.mix(V.unit([-1,.58,.8]),V.unit([-sunX,.13,-sunZ]),shift);
+    const wideEye=V.add(center,V.scale(wideDirection,distance));
     const close=release?modelMatrix(release.bomber,formation[report.bombers.indexOf(release.bomber)]):null;
-    const follow=release?smooth(clamp((m.time-release.startedAt)/.35,0,1)):0;
+    const follow=release?smooth(clamp((m.time-release.startedAt)/.35,0,1))*(1-shift):0;
     const paintedSide=release?BOMBER_MARKINGS[release.bomber.callsign[0]].side ?? -1:-1;
     const closeOffset=w<h?[paintedSide*51,-6,22]:[paintedSide*25,-3,12];
     const eye=close?V.mix(wideEye,transform(close,closeOffset),follow):wideEye;
     const look=close?V.mix(center,transform(close,[0,-3,0]),follow):center;
-    r.begin(eye,V.unit(V.sub(look,eye)),UP,this.crt,this.time,false,null,false,V.add(origin,eye));
+    r.begin(eye,V.unit(V.sub(look,eye)),UP,this.crt,this.time,false,null,false,V.add(origin,eye),lighting);
     for (const [i,plane] of report.bombers.entries()) {
       const pose=modelMatrix(plane,formation[i]);
       const filter=plane.key==='B17G'?keepExternalPart:undefined;
@@ -721,8 +733,9 @@ class Game {
     ctx.fillStyle='#d9ffe8';
     const titleWidth=Math.max(1,w-$('interface-controls').offsetWidth-28);
     ctx.fillText(l.stageAccomplished(report.wave),12,23,titleWidth);
-    ctx.fillText(l.stageBombing(report.index,report.bombers.length),12,45,titleWidth);
-    if (release) {
+    ctx.fillText(clockRunning?l.stageClock(missionClock(m.stageHour),missionClock(hour)):
+      l.stageBombing(report.index,report.bombers.length),12,45,titleWidth);
+    if (release && !clockRunning) {
       ctx.textAlign='center';
       ctx.font='bold 19px system-ui';
       ctx.fillStyle='#ffd2a2';
@@ -829,6 +842,26 @@ class Game {
     return contact;
   }
 
+  visibleThreats(panel,matrix,root,contacts) {
+    const {camera,w,h}=panel;
+    if (camera.fade>0) return [];
+    const eye=inversePoint(root,camera.eye);
+    const targets=new Set(contacts.filter(({mark})=>mark!==1).map(({plane})=>plane.id));
+    targets.add(this.mission.player.id);
+    const threats=[];
+    for (const {plane,position,mark} of contacts) {
+      const threat=plane.threat;
+      if (mark!==1 || !threat || threat.eta>=THREAT_LOOKAHEAD || !targets.has(threat.target) ||
+          V.length(V.sub(position,camera.eye))>VIEW_DISTANCE) continue;
+      const p=project(matrix,position);
+      if (!p || Math.abs(p[0])>=1 || Math.abs(p[1])>=1) continue;
+      const y=h*(.5-p[1]/2);
+      if (y<=21 || y>=h-16 || !this.cabin.visibleFrom(eye,inversePoint(root,position))) continue;
+      threats.push({id:plane.id,x:w*(.5+p[0]/2),y,eta:threat.eta});
+    }
+    return threats;
+  }
+
   render(dt=0) {
     const r=this.renderer;
     if (this.state==='hangar') {
@@ -872,6 +905,7 @@ class Game {
       return;
     }
     const m=this.mission, origin=m.player.pos;
+    const lighting=solarLighting(m.missionHour);
     const flex=m.shake*Math.sin(m.time*91);
     const root=attitude(m.player.yaw,m.player.pitch+flex*.005,m.player.roll+flex*.011,[0,0,0]);
     const width=this.hud.clientWidth, height=this.hud.clientHeight;
@@ -885,7 +919,7 @@ class Game {
       if (this.live()) panel.fov=this.stationFieldOfView(panel.side,root,panel.camera,contacts,dt);
     }
     const first=panels[0], camera=first.camera;
-    const matrices=[r.begin(camera.eye,camera.forward,camera.up,this.crt,this.time,false,first,false,V.add(origin,camera.eye))];
+    const matrices=[r.begin(camera.eye,camera.forward,camera.up,this.crt,this.time,false,first,false,V.add(origin,camera.eye),lighting)];
     for (const {plane:a,mark,position} of contacts) {
       r.contactMark=mark===2?2:0;
       const airframe=modelMatrix(a,position);
@@ -917,10 +951,13 @@ class Game {
     r.draw();
     for (const panel of panels.slice(1)) {
       const view=panel.camera;
-      matrices.push(r.begin(view.eye,view.forward,view.up,this.crt,this.time,false,panel,true,V.add(origin,view.eye)));
+      matrices.push(r.begin(view.eye,view.forward,view.up,this.crt,this.time,false,panel,true,V.add(origin,view.eye),lighting));
       r.draw();
     }
-    for (const [i,panel] of panels.entries()) panel.contact=this.stationContact(panel,matrices[i],root,contacts);
+    for (const [i,panel] of panels.entries()) {
+      panel.contact=this.stationContact(panel,matrices[i],root,contacts);
+      if (panel.side===m.side) panel.threats=this.visibleThreats(panel,matrices[i],root,contacts);
+    }
     this.drawHud(panels,matrices,touch);
   }
 
@@ -963,7 +1000,7 @@ class Game {
     const status=m.cross?`${l.transfer} ${l.stations[m.cross.to]}`:
       m.evasion.order ? (m.evasion.order.frontal?l.dive:l.turn) :
         `${l.kills} ${m.kills}+${m.escortKills}  ·  ${l.wing} ${m.bombers.length-1}/${m.wingmen.length}  ·  ${l.escortShort} ${m.escorts.filter(plane=>plane.hp>0).length}/${m.escorts.length}`;
-    ctx.fillText(tutorial?l.tutorialSkip:status,10,37,infoWidth);
+    ctx.fillText(tutorial?l.tutorialSkip:`${missionClock(m.missionHour)}  ·  ${status}`,10,37,infoWidth);
     for (const [i,panel] of panels.entries()) this.drawPanel(panel,matrices[i],i,panel.side===m.side);
     if (m.rhythm) {
       m.rhythm.shotSide=null;
@@ -1006,7 +1043,27 @@ class Game {
     }
   }
 
-  drawPanel({side,x,y,w,h,camera,contact,fov=FOV},matrix,index,selected) {
+  drawAimTriangles(cx,cy,radius,urgency,color,size=1) {
+    const ctx=this.ctx;
+    ctx.fillStyle=color;
+    for (const angle of THREAT_TRIANGLE_ANGLES) {
+      ctx.save();
+      ctx.translate(cx,cy);
+      ctx.rotate(Math.PI*lerp(angle,Math.sign(angle)*.5,urgency));
+      ctx.beginPath();
+      ctx.moveTo(radius-5*size,0);
+      ctx.lineTo(radius+12*size,-8*size);
+      ctx.lineTo(radius+12*size,8*size);
+      ctx.closePath();
+      ctx.lineWidth=3*size;
+      ctx.strokeStyle='#081019';
+      ctx.stroke();
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  drawPanel({side,x,y,w,h,camera,contact,threats=[],fov=FOV},matrix,index,selected) {
     const ctx=this.ctx, m=this.mission, l=this.labels, gun=m.guns[side];
     const disabled=turretDisabled(gun);
     const p=project(matrix,camera.reticle);
@@ -1052,6 +1109,7 @@ class Game {
       ctx.font='9px monospace';
       ctx.fillText('RADS',px+focal*Math.tan(3*RING_RAD)+5,py+3);
     }
+    let markedThreat;
     if (rhythm && !disabled && !m.cross) {
       const shot=rhythm.shotSide===side;
       const cue=!shot && !rhythm.bursting && rhythm.cue;
@@ -1100,22 +1158,8 @@ class Game {
           ctx.stroke();
         }
         const arrowRadius=!shot && rhythm.bursting?radius*1.3:outer;
-        ctx.fillStyle=urgency>0 && !shot?`hsl(${lerp(50,4,urgency)} 100% 65%)`:color;
-        for (const angle of THREAT_TRIANGLE_ANGLES) {
-          ctx.save();
-          ctx.translate(cx,cy);
-          ctx.rotate(Math.PI*lerp(angle,Math.sign(angle)*.5,urgency));
-          ctx.beginPath();
-          ctx.moveTo(arrowRadius-5,0);
-          ctx.lineTo(arrowRadius+12,-8);
-          ctx.lineTo(arrowRadius+12,8);
-          ctx.closePath();
-          ctx.lineWidth=3;
-          ctx.strokeStyle='#081019';
-          ctx.stroke();
-          ctx.fill();
-          ctx.restore();
-        }
+        this.drawAimTriangles(cx,cy,arrowRadius,urgency,urgency>0 && !shot?`hsl(${lerp(50,4,urgency)} 100% 65%)`:color);
+        if (urgency>0 && cx>=0 && cx<=w && cy>21 && cy<h-16) markedThreat=marker?.id;
         ctx.fillStyle='#ffffff';
         ctx.beginPath();
         ctx.arc(cx,cy,shot?3:2,0,2*Math.PI);
@@ -1134,6 +1178,12 @@ class Game {
       const labelY=clamp(cy+(marker?outer:radius)+17,49,Math.max(49,h-35));
       ctx.strokeText(prompt,labelX,labelY,w-12);
       ctx.fillText(prompt,labelX,labelY,w-12);
+    }
+    if (selected && !disabled && !m.cross) for (const threat of threats) {
+      if (threat.id===markedThreat) continue;
+      const urgency=smooth(clamp(1-threat.eta/THREAT_LOOKAHEAD,0,1));
+      this.drawAimTriangles(threat.x,threat.y,lerp(28,11,urgency),urgency,
+        `hsl(${lerp(50,4,urgency)} 100% 65%)`,.65);
     }
     ctx.globalAlpha=1;
     if (disabled) {

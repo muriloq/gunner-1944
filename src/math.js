@@ -1,6 +1,7 @@
 const radians = degrees => degrees * Math.PI / 180;
 const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 const lerp = (a, b, t) => a + (b - a) * t;
+const smooth = t => t*t*(3-2*t);
 const wrapAngle = angle => Math.atan2(Math.sin(angle), Math.cos(angle));
 const approach = (value, target, step) => value + clamp(target - value, -step, step);
 const V = {
