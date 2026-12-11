@@ -302,7 +302,7 @@ class Model:
                     color = tuple(round(v, 3) for v in color[:3]) + (1,)
                 self.groups[group, material, color, texture].extend(vertices)
 
-    def glb(self, extras=None, normal_maps=None):
+    def glb(self, extras=None, normal_maps=None, *, named_images=False):
         names = ('bufferViews', 'accessors', 'meshes', 'materials', 'nodes', 'images', 'textures')
         doc = {name: [] for name in names}
         default = {'camera':{'center':[0, .18, 0], 'range':15.8}}
@@ -335,7 +335,10 @@ class Model:
             key = texture, repeat
             if key not in texture_ids:
                 payload, mime = texture_image(texture)
-                image_id = append('images', dict(bufferView=view(payload), mimeType=mime))
+                image = dict(bufferView=view(payload), mimeType=mime)
+                if named_images:
+                    image['name'] = texture.name
+                image_id = append('images', image)
                 entry = dict(source=image_id)
                 if repeat:
                     if 'samplers' not in doc:

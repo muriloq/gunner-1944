@@ -33,20 +33,26 @@ CORE = r"""() => {
   for (const el of document.querySelectorAll('.tab-btn')) {
     el.click();
     const asset=r.model(g.key);
-    const blade=asset.items.find(i=>i.name.includes('blade0')).mesh;
-    const modelAt=t=>{
-      r.begin([0,4,24],V.unit([0,-4,-24]),UP,g.crt,t,true);
-      r.queueModel(asset,AIRCRAFT_ROOT,t);
-      return [...r.opaque,...r.alpha].find(i=>i.mesh===blade).matrix;
-    };
-    check(modelAt(0).some((value,i)=>!close(value,modelAt(.18)[i])),'stationary propeller '+g.key);
+    if (g.key==='ME262') {
+      const nacelles=asset.items.find(item=>item.name==='Exterior_nacelles');
+      check(!asset.rotors.length && nacelles?.mesh.texture &&
+        asset.items.some(item=>item.name==='Cockpit' && item.mesh.texture),'jet nacelles and cockpit retain their textures');
+    } else if (asset.rotors.length) {
+      const blade=asset.items.find(i=>i.name.includes('blade0')).mesh;
+      const modelAt=t=>{
+        r.begin([0,4,24],V.unit([0,-4,-24]),UP,g.crt,t,true);
+        r.queueModel(asset,AIRCRAFT_ROOT,t);
+        return [...r.opaque,...r.alpha].find(i=>i.mesh===blade).matrix;
+      };
+      check(modelAt(0).some((value,i)=>!close(value,modelAt(.18)[i])),'stationary propeller '+g.key);
+    }
     g.render();
     check(r.gl.getError()===0,'WebGL failure '+g.key);
     check(r.opaque.some(item=>HANGAR_FINISHES[item.finish]?.cylindrical) &&
       r.opaque.some(item=>HANGAR_FINISHES[item.finish]?.map==='aircraft' && !HANGAR_FINISHES[item.finish].cylindrical),
       'hangar renders cylindrical and planar airframe finishes '+g.key);
     const cockpitButton=$('btn-cockpit-view');
-    const fighter=['FW190','BF109','P51D','SPITFIRE'].includes(g.key);
+    const fighter=g.key!=='B17G' && g.key!=='B24J';
     check(!cockpitButton.hidden,'cockpit inspection is available for '+g.key);
     if (fighter) {
       const glazing=asset.items.find(item=>item.name==='Sliding_canopy' && item.mesh.material.glass);
@@ -65,8 +71,12 @@ CORE = r"""() => {
       const desk=asset.flightDeck;
       const panel=desk.items.find(item=>item.name==='Cockpit' && item.mesh.texture && item.mesh.indices);
       const propeller=desk.items.find(item=>item.name==='Bomber_propeller');
-      check(panel && desk.items.some(item=>item.name==='Flight_deck_glass') &&
+      const glass=g.key==='B24J'?asset.items.find(item=>item.name==='Exterior_fuselage' && item.mesh.material.glass):
+        desk.items.find(item=>item.name==='Flight_deck_glass');
+      check(panel && glass &&
         asset.items.filter(item=>item.mesh===propeller.mesh).length===4,'bomber has a flight deck and four upgraded propellers');
+      if (g.key==='B24J') check(!desk.items.some(item=>item.name==='Flight_deck_glass') &&
+        r.alpha.some(item=>item.mesh===glass.mesh),'the Liberator uses the exterior glazing in the hangar');
       if (g.key==='B24J') {
         const armed=['nose','dorsal','ball','tail','waist'];
         check(armed.every(station=>asset.items.some(item=>item.name==='Liberator_'+station+'_guns')) &&
@@ -76,11 +86,23 @@ CORE = r"""() => {
         check(skin?.pbrMetallicRoughness.baseColorTexture && desk.doc.materials.some(m=>m.normalTexture) &&
           (!r.uvNormals || asset.items.some(item=>item.mesh.material.normalMap && item.mesh.texture)),
           'B-24J airframe and flight-deck materials carry base and normal maps');
+        const faces=desk.items.find(item=>item.name==='Liberator_instrument_faces');
+        const lenses=desk.items.find(item=>item.name==='Liberator_instrument_glass');
+        check(faces?.mesh.texture && faces.mesh.count===20*40*3 && lenses?.mesh.material.glass &&
+          lenses.mesh.count===faces.mesh.count && desk.items.some(item=>item.name==='Liberator_autopilot_controls'),
+          'B-24J panel has twenty textured gauges with individual glass covers and C-1 controls');
+      } else {
+        const faces=desk.items.find(item=>item.name==='Fortress_instrument_faces');
+        const lenses=desk.items.find(item=>item.name==='Fortress_instrument_glass');
+        check(faces?.mesh.texture && faces.mesh.count===32*40*3 && lenses?.mesh.material.glass &&
+          lenses.mesh.count===faces.mesh.count && desk.items.some(item=>item.name==='Fortress_feathering_switches') &&
+          desk.items.some(item=>item.name==='Fortress_panel_plate' && item.mesh.texture),
+          'B-17G panel has thirty-two textured dials, individual glass covers and feathering switches');
       }
       cockpitButton.click();
       g.render();
       check(r.eye.every((v,i)=>close(v,transform(AIRCRAFT_ROOT,asset.cockpit.eye)[i])) &&
-        r.opaque.some(item=>item.mesh===panel.mesh) && r.gl.getError()===0,
+        r.opaque.some(item=>item.mesh===panel.mesh) && r.alpha.some(item=>item.mesh===glass.mesh) && r.gl.getError()===0,
         'bomber inspection places the camera and gauges inside the flight deck '+g.key);
       const bulkhead=desk.items.find(item=>item.name==='Flight_deck_aft');
       g.cockpitOrbit=[Math.PI,-.13,1];
@@ -111,10 +133,10 @@ CORE = r"""() => {
     }
     models.push([g.key,asset.rotors.length]);
   }
-  check(models.map(m=>m[1]).join(',')==='1,1,1,1,4,4','rotor counts');
+  check(Object.entries({FW190:1,BF109:1,ME262:0,FW190D9:1,ME163:0,ME410:2,P47D:1,P38J:2,
+    P51D:1,SPITFIRE:1,B17G:4,B24J:4}).every(([key,rotors])=>new Map(models).get(key)===rotors),'rotor counts');
   check(!document.querySelector('input[type=file]'),'importer present');
-  $('btn-toggle-camo').click(); g.render();
-  check(g.crt && $('game-wrap').classList.contains('crt') && r.gl.getError()===0,'CRT');
+  check(!$('btn-toggle-camo') && !g.crt,'the hangar has no CRT toggle');
   check(c.sperry.dome.count/3>5000 && (c.sperry.ball.count+c.sperry.ballGlass.count)/3>6000 &&
     c.chinHousing.count/3>8000 && c.cheyenneGlazing.count/3>5000,'dense curved skins on all four turrets');
   check([c.sperry.dome,c.sperry.ballGlass,c.sperry.opticGlass,c.chinGlass,c.tailGlass,c.cheyenneGlazing]
@@ -266,13 +288,14 @@ CORE = r"""() => {
   const reports=[];
   const contacts=new Mission(c,{...sounds,radioCall(text,options){reports.push({text,...options});}},777);
   const [first,sibling,escortReport]=contacts.radio;
-  check([first,sibling,escortReport].every(call=>call.clips?.length===2 && call.clips.every(key=>RADIO_VOICES[key])),
-    'enemy and escort calls both use embedded recordings');
+  check([first,sibling].every(call=>call.clips?.length===2 && call.clips.every(key=>RADIO_VOICES[key])) &&
+    !escortReport.clips?.length,'enemy contacts use embedded recordings and friendly contacts use captions');
   check(first.clips[0].endsWith('-FW190-2') && first.clips[1].startsWith('contact-'),
     'contact retains type and number');
   contacts.broadcast(first);
   contacts.broadcast(escortReport);
-  check(reports[0].clips===first.clips && reports[1].clips===escortReport.clips,'mission routes both calls to radio');
+  check(reports.length===1 && reports[0].clips===first.clips && contacts.call===escortReport,
+    'only the enemy call reaches the sound engine');
 
   contacts.radio=[];
   contacts.radioVariants.enemy=0;
@@ -406,7 +429,8 @@ CORE = r"""() => {
   g.hangar();
 
   const alarms=[];
-  const hot=new Mission(c,{...sounds,radioCall(text,options){alarms.push({text,...options});}},777);
+  const hot=new Mission(c,{...sounds,playFrameBlock(){alarms.push('tone');},
+    radioCall(){throw Error('overheat must not use voice');}},777);
   hot.jamRandom=()=>1;
   const starboard=hot.guns[1], port=hot.guns[-1];
   const stepHeat=(fire=true)=>{
@@ -415,8 +439,8 @@ CORE = r"""() => {
     hot.trigger(fire);
   };
   while (!starboard.overheated && hot.time<8) stepHeat();
-  check(starboard.overheated && starboard.heat===1 && alarms.length===1 && alarms[0].alarm==='overheat',
-    'sustained fire overheats and immediately requests the voice alarm');
+  check(starboard.overheated && starboard.heat===1 && alarms.length===1 && hot.call?.en.includes('overheated'),
+    'sustained fire overheats and triggers a tone and a caption');
   const heatAt=hot.time, ammo=hot.ammo, belt=starboard.belt;
   for(let i=0;i<130;i++) stepHeat();
   check(hot.warning===OVERHEAT_LOCK && hot.ammo===ammo && starboard.belt===belt &&
@@ -436,7 +460,8 @@ CORE = r"""() => {
   check(starboard.belt===belt+1 && alarms.length===1,'cooled Browning fires again');
 
   const jamAlarms=[];
-  const jammed=new Mission(c,{...sounds,radioCall(text,options){jamAlarms.push({text,...options});}},777);
+  const jammed=new Mission(c,{...sounds,playFrameBlock(){jamAlarms.push('tone');},
+    radioCall(){throw Error('a jam must not use voice');}},777);
   const jamGun=jammed.guns[1], goodGun=jammed.guns[-1];
   const transfer=(fire)=>{
     jammed.beginCross(fire,-jammed.side);
@@ -451,7 +476,7 @@ CORE = r"""() => {
   const jamAmmo=jammed.ammo;
   jammed.trigger(true);
   for(let i=0;i<120;i++) jammed.trigger(true);
-  check(jammed.warning===JAM_RELEASE_LOCK && jammed.telemetry.jams===1 && jamAlarms.length===1 && jamAlarms[0].alarm==='jam' &&
+  check(jammed.warning===JAM_RELEASE_LOCK && jammed.telemetry.jams===1 && jamAlarms.length===1 && jammed.call?.en.includes('jammed') &&
     jammed.ammo===jamAmmo && jamGun.belt===1 && !jammed.bullets.length,
     'jam failure produces one alert and no shot');
   jammed.jamRandom=()=>1;
@@ -765,6 +790,7 @@ CORE = r"""() => {
   shot(firstEnemy,'player',2);
   check(firstEnemy.hp===0 && points.kills===1 && points.killPoints===100 && points.hitPoints===25,
     'killing shot does not also award a hit');
+  points.updateKillCalls(true);
   check(points.radio[0].clips[0]==='kill-1' && points.radio[0].en==='You got him!',
     'a human kill gets the second-person recorded call');
   shot(secondEnemy,'escort');
@@ -774,8 +800,10 @@ CORE = r"""() => {
   shot(secondEnemy,'escort');
   check(secondEnemy.hp===0 && points.escortKills===1 && points.killPoints===300 &&
     points.hitPoints===75 && points.lossPoints===300 && points.score===75,'score breakdown');
-  const neutralKill=call=>/^kill-[2-5]$/.test(call.clips[0]) && !/\b(?:you|você)\b/i.test(call.en+' '+call.pt);
-  check(neutralKill(points.radio[0]),'escort uses a neutral English recording and captions in both languages');
+  points.updateKillCalls(true);
+  check(points.radio.filter(call=>call.kill).length===1,'escort kills never queue a voice call');
+  check(points.radio.filter(call=>/escort|bomber/i.test(call.en)).every(call=>!call.clips?.length),
+    'friendly contacts and losses stay caption-only');
   const crewPoints=new Mission(c,sounds,91);
   crewPoints.crewRandom=()=>1;
   const crewEnemy=crewPoints.enemies[0];
@@ -794,7 +822,54 @@ CORE = r"""() => {
   landCrewRound();
   check(crewPoints.hitCall.label==='crewHit','a crew round retains its authorship after a station handoff');
   landCrewRound();
-  check(neutralKill(crewPoints.radio[0]),'crew kill uses a neutral recording even from the bomber');
+  crewPoints.updateKillCalls(true);
+  check(!crewPoints.radio.some(call=>call.kill),'background crew kills remain silent after a station handoff');
+
+  const streak=new Mission(c,sounds,91);
+  streak.jamRandom=()=>1;
+  streak.trigger(true);
+  const firstRound=streak.bullets.at(-1);
+  streak.time+=SHOT_INTERVAL;
+  streak.guns[1].cooldown=0;
+  streak.trigger(true);
+  const secondRound=streak.bullets.at(-1);
+  check(firstRound.burst && firstRound.burst===secondRound.burst,'continuous fire shares a burst at launch');
+  check(streak.bullets.every(round=>round.human),'the human credit travels with each projectile');
+  const kill=(mission,round,wave)=>mission.confirmKill({key:'FW190',spawnWave:wave,vel:[0,0,0]},round,[0,0,0]);
+  kill(streak,firstRound,2);
+  streak.time+=MULTIKILL_WINDOW+.1;
+  streak.updateKillCalls();
+  check(!streak.radio.some(call=>call.kill),'a round still in flight can extend the same burst past the time window');
+  kill(streak,secondRound,3);
+  streak.bullets=[];
+  streak.time+=MULTIKILL_WINDOW+.01;
+  streak.updateKillCalls();
+  const double=streak.radio[0];
+  check(streak.killPoints===500 && streak.multikillPoints===150 && streak.score===650 &&
+    double.en.includes('2 Krauts with a single burst') && double.bonus===150 &&
+    double.clips.every(clip=>RADIO_VOICES[clip]),'same-burst double reports the exact count and bonus, once');
+  streak.updateKillCalls(true);
+  check(streak.radio.filter(call=>call.kill).length===1,'a completed multi-kill is emitted once');
+
+  const demoCombo=new Mission(c,sounds,91);
+  demoCombo.crewRandom=()=>1;
+  demoCombo.trigger(true,1,[0,0],false,true,true);
+  const demoRound=demoCombo.bullets.at(-1);
+  check(demoRound?.burst && !demoRound.human,'the focused demo shooter gets burst credit');
+  kill(demoCombo,demoRound,1);
+  kill(demoCombo,{team:'escort'},1);
+  kill(demoCombo,{team:'player',human:false,station:-1},1);
+  demoCombo.time+=.6;
+  demoCombo.trigger(false,1,[0,0],false);
+  demoCombo.guns[1].cooldown=0;
+  demoCombo.trigger(true,1,[0,0],false,true,true);
+  const nextDemoRound=demoCombo.bullets.at(-1);
+  check(nextDemoRound.burst!==demoRound.burst,'a new burst gets a separate credit marker');
+  kill(demoCombo,nextDemoRound,1);
+  demoCombo.updateKillCalls(true);
+  check(demoCombo.multikillPoints===50 && /2 Krauts in quick succession/.test(demoCombo.radio[0].en) &&
+    !/\byou\b/i.test(demoCombo.radio[0].en),'only the focused shooter counts toward a quick succession bonus');
+  check(radioNumberClips(127).every(clip=>RADIO_VOICES[clip]),'larger spoken counts compose from embedded clips');
 
   const e=new Mission(c,sounds,777);
   const instruments=e.flightInstruments;
@@ -1084,7 +1159,9 @@ CORE = r"""() => {
   check(demoSight.demoMissShown && demoSight.telemetry.playerHits>0,'the focused demo demonstrates a miss and then lands a timed burst');
 
   const bombingCalls=[];
-  const campaign=new Mission(c,{...sounds,radioCall(en,{clips}) { bombingCalls.push({en,clips}); }},777,CAMPAIGN_RULES);
+  const campaign=new Mission(c,{...sounds,radioCall(){throw Error('bomb release must not use voice');}},777,CAMPAIGN_RULES);
+  const broadcast=campaign.broadcast.bind(campaign);
+  campaign.broadcast=call=>{ bombingCalls.push(call); broadcast(call); };
   campaign.rhythm=new RhythmFire(CAMPAIGN_RULES.tapWindow);
   campaign.integrity=44;
   campaign.wingmen[0].hp=0;
@@ -1101,8 +1178,8 @@ CORE = r"""() => {
   const report=campaign.stageReport;
   check(report.ready && report.index===2 && bombingCalls.length===2 &&
     report.lastRelease.count===12 && bombingCalls.every(call=>call.en.startsWith('B-17 ') &&
-      call.en.endsWith('bombs away!') && call.clips.every(clip=>RADIO_VOICES[clip])),
-    'each surviving bomber calls and releases with an embedded recording');
+      call.en.endsWith('bombs away!') && !call.clips?.length),
+    'each surviving bomber shows a caption on release');
   check(report.scoreBonus===500 && report.repairRate===25 && report.repair===14 && report.after===58,
     'survivors award the exact score and partial hull repair shown in the report');
   g.start(false);
@@ -1112,6 +1189,14 @@ CORE = r"""() => {
   check(r.gl.getError()===0 && payloadModel.count>=900 &&
     r.opaque.some(item=>payloadModel.items.some(part=>part.mesh===item.mesh)),
     'the detailed FlightGear bomb renders in the external view');
+  const nineMark=g.bomberMarkings.get('B17G','nine'), warMark=g.bomberMarkings.get('B24J','war');
+  check(nineMark!==warMark && nineMark.meshes.every(mesh=>mesh.count>0 && mesh.texture) &&
+    warMark.meshes.every(mesh=>mesh.count>0 && mesh.texture) &&
+    r.alpha.some(item=>nineMark.meshes.includes(item.mesh)),
+    'the release view paints the matching nose and tail decals on the bomber meshes');
+  check(BOMBER_MARKINGS.shoo.portrait && BOMBER_MARKINGS.lace.portrait && BOMBER_MARKINGS.war.portrait &&
+    BOMBER_MARKINGS.virginia.side===1 && BOMBER_MARKINGS.ronnie.block,
+    'the roster distinguishes portraits, starboard artwork, and lettering-only noses');
   g.showStageReport();
   check($('stage-title').textContent==='Mission accomplished at wave 10' &&
     $('stage-results').textContent.includes('58%') && $('stage-formation').textContent.includes('4 bombers · 3 escort fighters'),
@@ -1125,6 +1210,66 @@ CORE = r"""() => {
     'total score and turret damage carry over while ammunition is replenished');
   check(campaign.rhythm.tapWindow===.09 && close(campaign.nextWave-campaign.time,20),
     'new stages keep campaign difficulty');
+  const jetWaves=[];
+  for (let stage=1;stage<=10;stage++) {
+    campaign.stage=stage;
+    const flights=[];
+    for (let wave=1;wave<=10;wave++) {
+      campaign.wave=(stage-1)*10+wave-1;
+      campaign.groups=[]; campaign.radio=[];
+      campaign.spawnWave();
+      check(campaign.groups.slice(0,2).map(group=>group.members[0].key).sort().join(',').startsWith('BF109,FW190') &&
+        campaign.groups.slice(0,2).every(group=>group.members.length===campaign.fightersPerGroup(wave)),
+        'jets reinforce both regular piston groups at stage '+stage+' wave '+wave);
+      const group=campaign.groups.find(flight=>flight.members[0].key==='ME262');
+      if (group) {
+        flights.push(group.members.length);
+        check(group.members.every(jet=>jet.key==='ME262' && jet.speed>200) &&
+          campaign.radio.at(-1).clips.every(clip=>RADIO_VOICES[clip]),
+          'jet encounters enter at jet speed with an embedded call');
+      }
+    }
+    jetWaves.push(flights);
+  }
+  check(jetWaves[0].length===0 && jetWaves[1].join(',')==='1' && jetWaves[2].join(',')==='2' &&
+    jetWaves[3].length===2 && jetWaves[5].length===3 && jetWaves[7].length===4 && Math.max(...jetWaves[9])===5,
+    'jet encounters start after the first stage and increase in frequency and size');
+  const escorts=g.mission.escorts;
+  check(escorts.some(plane=>plane.key==='P47D'),'stage two introduces a Thunderbolt');
+  campaign.stage=8;
+  campaign.formSquadron();
+  check(campaign.escorts.filter(plane=>plane.key==='P47D').length>=2 &&
+    campaign.escorts.filter(plane=>plane.key==='P38J').length>=2,
+    'both added escort types become more frequent in the larger formations');
+  const liveries=new Set();
+  for (let stage=2;stage<=12;stage++) {
+    campaign.stage=stage;
+    campaign.formSquadron();
+    for (const plane of campaign.escorts.filter(plane=>plane.key==='P47D')) liveries.add(plane.livery);
+  }
+  check(P47_LIVERY_ORDER.every(name=>liveries.has(name) && Object.keys(P47_LIVERIES[name].textures).length===3),
+    'later stages rotate through all three documented Thunderbolt liveries');
+  check([campaign.player,...campaign.wingmen].every(plane=>BOMBER_MARKINGS[plane.callsign[0]]),
+    'every bomber has a documented identity and painted markings');
+  for (const [stage,wave,key] of [[1,6,'ME410'],[2,3,'FW190D9'],[2,4,'ME163']]) {
+    campaign.stage=stage; campaign.wave=(stage-1)*10+wave-1;
+    campaign.groups=[]; campaign.radio=[]; campaign.spawnWave();
+    check(campaign.groups.some(group=>group.members.every(plane=>plane.key===key)) &&
+      campaign.radio.find(call=>call.clips[0]===`contact-${key}`).clips.every(clip=>RADIO_VOICES[clip]),
+      'special fighter encounter with offline radio for '+key);
+  }
+  const jetPass=new Mission(c,sounds,251,CAMPAIGN_RULES);
+  jetPass.groups=[];
+  jetPass.nextWave=Infinity;
+  jetPass.spawnFighterGroup('ME262','jet',1,2);
+  const jetFlight=jetPass.groups[0], phases=new Set();
+  for (let frame=0;frame<25/STEP && jetPass.groups.length;frame++) {
+    jetPass.time+=STEP;
+    jetPass.updateFlight(STEP);
+    phases.add(jetFlight.stage);
+  }
+  check(phases.has('egress') && phases.has('leave') && !phases.has('regroup') && !jetPass.groups.length &&
+    jetPass.telemetry.enemyTracers>0,'the jet pair fires on one fast pass and exits');
   g.start(true);
   const demoCampaign=g.mission;
   demoCampaign.wave=10;
@@ -1556,6 +1701,27 @@ CONTROLS = r"""() => {
   key('keydown','KeyH'); $('btn-demo').click();
   check(g.state==='demo','demo button');
   key('keydown','KeyH');
+  g.select('FW190');
+  key('keydown','ArrowRight');
+  check(g.key==='BF109','right arrow selects the next hangar model');
+  key('keydown','ArrowUp'); key('keydown','ArrowLeft');
+  check(g.key==='B24J','previous arrows wrap through hangar models');
+  key('keydown','ArrowDown');
+  const livery=g.hangarLivery();
+  key('keydown','KeyC'); key('keydown','KeyL');
+  check(g.key==='FW190' && g.cockpitOrbit && g.hangarLivery()!==livery,'C and L use the hangar controls');
+  key('keydown','KeyC'); key('keydown','KeyL');
+  key('keydown','Space');
+  check(g.state==='tutorial','Space starts the game from the hangar');
+  key('keyup','Space');
+  g.canvas.click();
+  check(g.state==='play' && !g.keys.has('Space'),'a click completes the tutorial without firing');
+  g.hangar();
+  g.canvas.click();
+  check(g.state==='tutorial','a click on the aircraft view starts the game');
+  key('keydown','Space'); key('keyup','Space');
+  check(g.state==='play' && !g.keys.has('Space'),'Space completes the tutorial without firing');
+  g.hangar();
   $('btn-start').click();
   check(g.state==='tutorial','starting combat opens the tutorial');
   for(let i=0;i<65;i++) tick(125);
@@ -1730,6 +1896,47 @@ def main():
         page.add_init_script('window.requestAnimationFrame = () => 0')
         page.goto(GAME)
         print(json.dumps(page.evaluate(CORE), indent=2))
+        page.evaluate('positionFiring.hangar()')
+        for key in ('FW190', 'BF109', 'FW190D9', 'ME262', 'ME163', 'ME410',
+                    'SPITFIRE', 'P38J', 'P51D', 'B17G', 'B24J'):
+            page.click(f'[data-aircraft="{key}"]')
+            page.evaluate('positionFiring.render()')
+            page.wait_for_function('(key) => Boolean(positionFiring.renderer.surfaceLiveries.get(key)?.painted)', arg=key)
+            assert page.evaluate("""key => {
+              const g=positionFiring, r=g.renderer;
+              g.render();
+              const {painted,unpainted}=r.surfaceLiveries.get(key);
+              return r.opaque.some(item=>item.livery===painted) && r.gl.isTexture(painted.texture) &&
+                (!(key==='B17G' || key==='B24J') || (r.surfaceLivery(key,5)===unpainted && unpainted.metal)) &&
+                !document.querySelector('#btn-livery').hidden && r.gl.getError()===0;
+            }""", key), key
+            page.click('#btn-livery')
+            assert page.evaluate("""() => {
+              const g=positionFiring;
+              g.render();
+              return g.renderer.opaque.every(item=>!item.livery);
+            }"""), (key, 'original finish remains selectable')
+            page.click('#btn-livery')
+        page.click('[data-aircraft="P47D"]')
+        for key in ('hairless-joe', 'anamosa-ii', 'eileen'):
+            page.evaluate('positionFiring.render()')
+            page.wait_for_function("(key) => Object.keys(positionFiring.renderer.liveryMaps.get(key) ?? {}).length===3", arg=key)
+            assert page.evaluate("""() => {
+              const g=positionFiring;
+              g.render();
+              const maps=g.renderer.liveryMaps.get(g.hangarLivery());
+              const meshes=g.renderer.opaque;
+              return meshes.some(item=>item.mesh.material.textureName==='paint1-starboard.png' &&
+                item.texture===maps['paint1-starboard.png']) &&
+                meshes.some(item=>item.mesh.material.textureName==='paint1.png' && item.texture===maps['paint1.png']) &&
+                maps['paint1.png']!==maps['paint1-starboard.png'] && g.renderer.gl.getError()===0;
+            }"""), key
+            page.click('#btn-livery')
+        assert page.evaluate("""() => {
+          const g=positionFiring;
+          g.render();
+          return g.renderer.opaque.every(item=>item.texture===item.mesh.texture);
+        }"""), 'The original Thunderbolt texture remains selectable'
         print(page.evaluate(CONTROLS))
         audio = page.evaluate("""async () => {
           const sound = new SoundEngine();
@@ -1762,13 +1969,13 @@ def main():
           const listener={position:[0,0,0],velocity:[0,0,65],right:[1,0,0],soundSpeed:320};
           const approaching=spatialFlightAudio([0,0,200],[0,0,-125],listener);
           const departing=spatialFlightAudio([0,0,200],[0,0,125],listener);
-          const renderEngine=async spatial=>{
+          const renderEngine=async (spatial,key)=>{
             const sound=new SoundEngine();
             sound.ctx=new OfflineAudioContext(1,48000,48000);
             sound.master=sound.ctx.createGain();
             sound.master.connect(sound.ctx.destination);
             sound.setVoice(false);
-            sound.syncFighterEngines([{id:'enemy',key:'FW190',speed:160,...spatial}]);
+            sound.syncFighterEngines([{id:'enemy',key,speed:160,...spatial}]);
             const samples=(await sound.ctx.startRendering()).getChannelData(0).subarray(12000);
             const levelAt=frequency=>{
               let cosine=0,sine=0;
@@ -1779,13 +1986,16 @@ def main():
               }
               return Math.hypot(cosine,sine)*2/samples.length;
             };
-            return [levelAt(43*approaching.doppler),levelAt(43*departing.doppler)];
+            const pitch=FIGHTER_ENGINE_SOUND[key].pulse;
+            return [levelAt(pitch*approaching.doppler),levelAt(pitch*departing.doppler)];
           };
-          return [approaching.doppler,departing.doppler,...await renderEngine(approaching),...await renderEngine(departing)];
+          return [approaching.doppler,departing.doppler,...await renderEngine(approaching,'FW190'),
+            ...await renderEngine(departing,'FW190'),...await renderEngine(approaching,'ME262')];
         }""")
-        up, down, approach_high, approach_low, depart_high, depart_low = engine_audio
+        up, down, approach_high, approach_low, depart_high, depart_low, jet_high, jet_low = engine_audio
         assert up > 1 > down and approach_high > .01 and depart_low > .01, engine_audio
         assert approach_high > approach_low * 5 and depart_low > depart_high * 5, engine_audio
+        assert jet_high > .01 and jet_high > jet_low * 5, engine_audio
         print('Enemy engine pitch rises on approach and falls on departure')
         response = page.evaluate("""async () => {
           async function level(frequency) {
@@ -1837,21 +2047,22 @@ def main():
             {clips:['contact-approach-5-FW190-3','contact-nautical-starboard-low']},
             {clips:['friendly-P51D-0','contact-nautical-port-high']},
             {clips:['friendly-SPITFIRE-1','contact-degrees-9-high']},
-            {clips:['kill-3']}, {clips:['loss-bomber']}, {clips:['loss-escort']}
+            {clips:['kill-3']}, {clips:['loss-bomber']}, {clips:['loss-escort']},
+            {clips:['multi-praise','multi-number-3','multi-bogeys','multi-burst']}
           ];
           const results=[];
           for (const call of config) results.push(await render(call,true),await render(call,false));
           return results;
         }""")
-        assert alarm == [True,False]*10, 'All embedded radio types must work offline and follow VOZ'
-        print('Enemy bearings, escorts, kills, losses and alarms rendered through the radio filter offline')
+        assert alarm == [True,False]*11, 'Embedded radio clips must work offline and follow VOICE'
+        print('Embedded radio playback, including multi-kills, rendered through the filter offline')
         assert not errors and not requests, (errors, requests)
         context.close()
         mobile = browser.new_page(offline=True, has_touch=True, is_mobile=True, device_scale_factor=2,
                                   viewport={'width': 390, 'height': 844})
         mobile.add_init_script('window.requestAnimationFrame = () => 0')
         mobile.goto(GAME)
-        for key in ('FW190', 'BF109', 'SPITFIRE', 'B17G', 'B24J'):
+        for key in ('FW190', 'BF109', 'SPITFIRE', 'ME262', 'FW190D9', 'ME163', 'ME410', 'P47D', 'P38J', 'B17G', 'B24J'):
             mobile.tap(f'[data-aircraft="{key}"]')
             mobile.tap('#btn-cockpit-view')
             assert mobile.evaluate("""() => {

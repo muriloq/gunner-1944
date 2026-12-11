@@ -23,6 +23,10 @@ COLORS = {
     'cockpit_paint': (.38,.40,.28,1), 'fabric': (.65,.58,.39,1),
     'red': (.62,.18,.14,1), 'white': (.75,.70,.53,1),
     'insignia_blue': (.13,.19,.28,1), 'insignia_white': (.81,.82,.76,1),
+    'instrument_case': (.12,.15,.14,1), 'instrument_ring': (.26,.29,.25,1),
+    'instrument_face': (1,1,1,1), 'instrument_glass': (.52,.60,.57,.055),
+    'indicator_green': (.16,.26,.15,1),
+    'indicator_red': (.34,.115,.08,1), 'instrument_panel': (.125,.145,.13,1),
 }
 
 

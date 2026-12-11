@@ -2,7 +2,13 @@ const RADIO_PHRASE_GAP = .10;
 const FIGHTER_ENGINE_RANGE = 1500;
 const FIGHTER_ENGINE_SOUND = {
   FW190:{pulse:43,harmonics:[0,.69,.40,.16,.22,.10,.07,.05]},
-  BF109:{pulse:49,harmonics:[0,.47,.27,.32,.15,.20,.08,.07]}
+  BF109:{pulse:49,harmonics:[0,.47,.27,.32,.15,.20,.08,.07]},
+  ME262:{pulse:418,harmonics:[0,.8,.10,.05],jet:true},
+  FW190D9:{pulse:50,harmonics:[0,.52,.34,.23,.16,.08]},
+  ME410:{pulse:54,harmonics:[0,.62,.22,.35,.18,.12]},
+  ME163:{pulse:147,harmonics:[0,.3,.22,.44,.16],jet:true},
+  P47D:{pulse:46,harmonics:[0,.72,.42,.26,.11,.08]},
+  P38J:{pulse:51,harmonics:[0,.58,.36,.18,.21,.11]}
 };
 
 function spatialFlightAudio(position,velocity,listener) {
@@ -54,6 +60,12 @@ class SoundEngine {
     this.radioGain = null;
     this.started = false;
     this.voice = true;
+    this.musicEnabled = true;
+    this.musicTrack = null;
+    this.music = new Audio();
+    this.music.loop = true;
+    this.music.preload = 'none';
+    this.music.volume = .20;
     this.closingClick = null;
     this.recordedSource = null;
     this.radioClips = {};
@@ -82,6 +94,35 @@ class SoundEngine {
     if (!enabled) this.stopRecordedRadio();
   }
 
+  setMusic(track) {
+    if (this.musicTrack!==track) {
+      this.musicTrack=track;
+      this.pauseMusic();
+      if (track) this.music.src=`data:audio/mpeg;base64,${SOUNDTRACKS[track]}`;
+      else {
+        this.music.removeAttribute('src');
+        this.music.load();
+      }
+    }
+    this.resumeMusic();
+  }
+
+  setMusicEnabled(enabled) {
+    this.musicEnabled=enabled;
+    if (enabled) this.resumeMusic();
+    else this.pauseMusic();
+  }
+
+  resumeMusic() {
+    if (this.musicEnabled && this.musicTrack && this.music.paused && document.visibilityState==='visible') {
+      this.music.play().catch(()=>{});
+    }
+  }
+
+  pauseMusic() {
+    this.music.pause();
+  }
+
   endRadio() {
     clearTimeout(this.closingClick);
     this.stopRecordedRadio();
@@ -91,6 +132,7 @@ class SoundEngine {
     if (!this.recordedSource) return;
     this.recordedSource.stop();
     this.recordedSource = null;
+    this.music.volume=.20;
   }
 
   recordedClip(key) {
@@ -125,9 +167,13 @@ class SoundEngine {
     src.connect(this.voiceRadio.input);
     src.onended=()=>{
       src.disconnect();
-      if (this.recordedSource===src) this.recordedSource=null;
+      if (this.recordedSource===src) {
+        this.recordedSource=null;
+        this.music.volume=.20;
+      }
     };
     this.recordedSource=src;
+    this.music.volume=.075;
     src.start(this.ctx.currentTime+.10);
     return buffer.duration+.10;
   }
@@ -289,20 +335,34 @@ class SoundEngine {
     filter.frequency.value=900;
     gain.gain.value=0;
     prop.connect(filter).connect(gain).connect(pan).connect(this.master);
+    let exhaust, mix;
+    if (profile.jet) {
+      this.jetExhaust ??= this.createNoiseBuffer(2,.12);
+      exhaust=ctx.createBufferSource();
+      exhaust.buffer=this.jetExhaust;
+      exhaust.loop=true;
+      mix=ctx.createGain();
+      mix.gain.value=2.6;
+      exhaust.connect(mix).connect(filter);
+      exhaust.start();
+    }
     prop.onended=()=>{
       prop.disconnect();
+      exhaust?.disconnect();
+      mix?.disconnect();
       filter.disconnect();
       gain.disconnect();
       pan.disconnect();
     };
     prop.start();
-    return {prop,filter,gain,pan,base:profile.pulse};
+    return {prop,exhaust,filter,gain,pan,base:profile.pulse};
   }
 
   stopFighterEngine(id,engine) {
     const now=this.ctx.currentTime;
     engine.gain.gain.setTargetAtTime(0,now,.045);
     engine.prop.stop(now+.24);
+    engine.exhaust?.stop(now+.24);
     this.fighterEngines.delete(id);
   }
 
@@ -329,7 +389,9 @@ class SoundEngine {
       const level=.33*(1-relativeRange)/(1+(distance/240)**1.4);
       engine.gain.gain.setTargetAtTime(level,now,.09);
       engine.prop.frequency.setTargetAtTime(engine.base*doppler*clamp(.8+speed/800,.8,1.12),now,.055);
-      engine.filter.frequency.setTargetAtTime(lerp(1750,370,relativeRange),now,.12);
+      if (engine.exhaust) engine.exhaust.playbackRate.setTargetAtTime(doppler,now,.055);
+      const cutoff=engine.exhaust?lerp(3600,680,relativeRange):lerp(1750,370,relativeRange);
+      engine.filter.frequency.setTargetAtTime(cutoff,now,.12);
       engine.pan.pan.setTargetAtTime(clamp(pan,-1,1),now,.055);
     }
   }

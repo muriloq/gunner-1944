@@ -70,12 +70,41 @@ class V7Renderer {
       varying vec2 UV;
       uniform vec4 color;
       uniform vec3 eye, emissive;
-      uniform sampler2D tex, finishMap, normalMap;
+      uniform sampler2D tex, finishMap, normalMap, liveryMap;
       uniform mat4 world;
-      uniform vec4 finish;
+      uniform vec4 finish, liveryCoat;
+      uniform vec2 liveryProjection;
       uniform bool textured, crt, cylindricalFinish, hangarView, cockpitView;
       uniform float glass, normalScale;
       uniform int paint, contactMark;
+
+      vec2 mirroredTile(vec2 uv) {
+        return 1.0-abs(mod(uv,2.0)-1.0);
+      }
+
+      vec3 sampleLivery(vec3 base, vec3 donor) {
+        vec3 normal=normalize(localNormal);
+        vec3 weights=pow(abs(normal),vec3(5.0));
+        weights/=max(dot(weights,vec3(1.0)),.0001);
+        vec3 uv=local*liveryProjection.x+vec3(.17,.61,.37);
+        vec3 coat=texture2D(liveryMap,mirroredTile(uv.zy)).rgb*weights.x
+          +texture2D(liveryMap,mirroredTile(uv.xz)).rgb*weights.y
+          +texture2D(liveryMap,mirroredTile(uv.xy)).rgb*weights.z;
+        float luminosity=dot(coat,vec3(.299,.587,.114));
+        if (liveryProjection.y>.5) {
+          // The same generated wear can be used on unpainted bomber skins.
+          coat=vec3(.62,.64,.65)+(luminosity-.36)*.33;
+        } else {
+          coat=mix(liveryCoat.rgb,coat,smoothstep(-.72,-.08,normal.y));
+        }
+        // Keep high-contrast insignia, stripes and trim from the donor UVs.
+        float chroma=max(max(donor.r,donor.g),donor.b)-min(min(donor.r,donor.g),donor.b);
+        float luminance=dot(donor,vec3(.299,.587,.114));
+        float contrast=textured ? max(smoothstep(.72,.88,luminance),1.0-smoothstep(.065,.15,luminance)) : 0.0;
+        float trim=max(contrast,smoothstep(.28,.43,chroma));
+        if ((paint==1 || paint==2 || paint==3) && local.z<(paint==3?-3.2:-3.3)) trim=1.0;
+        return mix(base,coat,liveryCoat.a*(1.0-trim));
+      }
 
       // Project the same tile along the three mesh axes. GB stores the two
       // signed height slopes, R is tone, and A is roughness variation.
@@ -150,8 +179,12 @@ class V7Renderer {
         } else if (paint==4) {
           c = mix(vec3(.26,.34,.42),vec3(.22,.32,.22),pattern);
         } else if ((paint==5 || (hangarView && paint==6)) && (!surfaced || hangarView)) c = vec3(.62,.65,.64);
+        else if (paint==7) {
+          c=mix(vec3(.38,.38,.23),vec3(.55,.55,.50),smoothstep(.04,.71,-localNormal.y));
+        }
         vec4 sampleColor = textured ? texture2D(tex,UV) : vec4(1.0);
         c *= sampleColor.rgb;
+        if (liveryCoat.a>0.0) c=sampleLivery(c,textured?sampleColor.rgb:c);
         if (surfaced) {
           float roughness=clamp(finish.z+(grain.y-.5)*.52,.12,.96);
           float metal=finish.w;
@@ -244,7 +277,8 @@ class V7Renderer {
        }`);
     this.a = Object.fromEntries(['position','normal','uv'].map(k => [k,gl.getAttribLocation(this.program,k)]));
     this.u = Object.fromEntries(['vp','world','eye','color','emissive','tex','textured','crt','paint','glass','normalMap','normalScale',
-      'contactMark','finish','finishMap','cylindricalFinish','hangarView','cockpitView'].map(k => [k,gl.getUniformLocation(this.program,k)]));
+      'contactMark','finish','finishMap','cylindricalFinish','hangarView','cockpitView',
+      'liveryMap','liveryCoat','liveryProjection'].map(k => [k,gl.getUniformLocation(this.program,k)]));
     this.skyA = gl.getAttribLocation(this.skyProgram, 'p');
     this.skyU = Object.fromEntries(['forward','right','up','cloudEye','cloudField','aspect','time','halfView','crt','hangar'].map(k => [k,gl.getUniformLocation(this.skyProgram,k)]));
     this.skyTriangle = this.buffer(new Float32Array([-1,-1,3,-1,-1,3]));
@@ -253,6 +287,8 @@ class V7Renderer {
     this.finishTextures = Object.fromEntries(Array.from(new Set(Object.values(finishes).map(f=>f.map)),
       name=>[name,this.finishTexture(name)]));
     this.assets = {};
+    this.liveryMaps = new Map();
+    this.surfaceLiveries = new Map();
     this.decal = this.labelTexture();
   }
 
@@ -400,10 +436,14 @@ class V7Renderer {
     });
     const meshes = doc.meshes.map(mesh => mesh.primitives.map(primitive => {
       const a = primitive.attributes, m = doc.materials[primitive.material], pbr = m.pbrMetallicRoughness;
-      const texture = pbr.baseColorTexture ? textures[pbr.baseColorTexture.index] : null;
+      const textureIndex = pbr.baseColorTexture?.index;
+      const texture = textures[textureIndex] ?? null;
+      const starboard=m.name==='painted_airframe_starboard';
+      const authoredPaint=m.name==='painted_airframe' || starboard;
+      const textureName = starboard?'paint1-starboard.png':doc.images[doc.textures[textureIndex]?.source]?.name;
       return this.primitive(access(a.POSITION),access(a.NORMAL),access(a.TEXCOORD_0),
         {name:m.name,color:pbr.baseColorFactor,emissive:m.emissiveFactor,blend:m.alphaMode==='BLEND',
-          airframe:m.name==='airframe' || m.name==='painted_airframe',authoredPaint:m.name==='painted_airframe',
+          airframe:m.name==='airframe' || authoredPaint,authoredPaint,textureName,
           normalMap:this.uvNormals && m.normalTexture ? textures[m.normalTexture.index] : null,
           normalScale:m.normalTexture?.scale ?? 1,
           glass:m.alphaMode==='BLEND' && /glass|glazing/i.test(m.name)?1:0},texture,
@@ -436,7 +476,7 @@ class V7Renderer {
           max[k%3]=Math.max(max[k%3],coordinates[k]);
         }
         const center = doc.extras?.propellerCenter ?? V.mix(min,max,.5);
-        const rotor = {center,radius:0};
+        const rotor = {center,radius:0,direction:doc.extras?.rotorSpin?.[group] ?? 1};
         for (const i of blades) {
           const p=i.mesh.positions;
           for (let k=0;k<p.length;k+=3) rotor.radius=Math.max(rotor.radius,Math.hypot(p[k]-center[0],p[k+1]-center[1]));
@@ -460,9 +500,9 @@ class V7Renderer {
     const cockpit = flightDeck?.cockpit ?? doc.extras?.cockpit ?? (key==='P51D' ?
       {center:[0,.23,-.65],open:{Sliding_canopy:{translation:[0,.06,.56]}}} : null);
     const openParts = new Map();
-    for (const [name,{translation,pivot,roll}] of Object.entries(cockpit?.open ?? {})) {
+    for (const [name,{translation,pivot,roll,axis=[0,0,1]}] of Object.entries(cockpit?.open ?? {})) {
       const opening = pivot ?
-        multiply(trs({translation:pivot,rotation:quaternion([0,0,1],roll)}),trs({translation:V.scale(pivot,-1)})) :
+        multiply(trs({translation:pivot,rotation:quaternion(axis,roll)}),trs({translation:V.scale(pivot,-1)})) :
         trs({translation});
       openParts.set(name,opening);
     }
@@ -470,12 +510,54 @@ class V7Renderer {
       count: items.reduce((n,i) => n+i.mesh.count/3,0)};
   }
 
-  queueModel(asset, root, time, {filter = () => true, pose = null, paint = 0, blur = true, canopyOpen = false} = {}) {
+  liveryTextures(key) {
+    const livery=P47_LIVERIES[key];
+    if (!livery) return null;
+    if (!this.liveryMaps.has(key)) {
+      const maps={};
+      for (const [name,data] of Object.entries(livery.textures)) {
+        const image=new Image();
+        const texture=this.texture();
+        image.onload=()=>{
+          this.upload(texture,image);
+          maps[name]=texture;
+        };
+        image.src=`data:image/jpeg;base64,${data}`;
+      }
+      this.liveryMaps.set(key,maps);
+    }
+    return this.liveryMaps.get(key);
+  }
+
+  surfaceLivery(key,paint) {
+    const livery=AIRFRAME_LIVERIES[key];
+    if (!livery) return null;
+    if (!this.surfaceLiveries.has(key)) {
+      const texture=this.texture(), image=new Image();
+      this.surfaceLiveries.set(key,{painted:null,unpainted:null});
+      image.onload=()=>{
+        this.upload(texture,image);
+        const gl=this.gl;
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+        gl.generateMipmap(gl.TEXTURE_2D);
+        const painted={texture,lower:livery.lower,strength:livery.strength,scale:livery.scale,metal:false};
+        const unpainted={...painted,strength:.42,metal:true};
+        this.surfaceLiveries.set(key,{painted,unpainted});
+      };
+      image.src=`data:image/jpeg;base64,${livery.texture}`;
+    }
+    const coats=this.surfaceLiveries.get(key);
+    return livery.bomber && paint!==7?coats.unpainted:coats.painted;
+  }
+
+  queueModel(asset, root, time, {filter = () => true, pose = null, paint = 0, blur = true, canopyOpen = false, livery = null} = {}) {
     if (time !== null && asset.channels.length) {
       pose = asset.doc.nodes.map(n => ({...n}));
       animationPose(pose,asset.channels,time);
     }
     const cached = pose ? nodeMatrices(asset.doc,pose) : asset.rest;
+    const liveryMaps=livery && this.liveryTextures(livery);
+    const coat=livery && this.surfaceLivery(livery,paint);
     const rotors = new Map();
     if (time !== null) {
       for (const rotor of asset.rotors) {
@@ -483,7 +565,7 @@ class V7Renderer {
           rotors.set(rotor,{disc:cached.world[rotor.node]});
           continue;
         }
-        const rotation = trs({translation:rotor.center,rotation:quaternion([0,0,1],(time%1)*Math.PI*2)});
+        const rotation = trs({translation:rotor.center,rotation:quaternion([0,0,1],rotor.direction*(time%1)*Math.PI*2)});
         rotors.set(rotor,{disc:rotation, blades:multiply(rotation,trs({translation:V.scale(rotor.center,-1)}))});
       }
     }
@@ -496,11 +578,14 @@ class V7Renderer {
         if (opened) matrix=multiply(opened,matrix);
         let surface=finish;
         if (this.hangarView && mesh.material.airframe) {
-          const metal=paint===3 || paint>=5;
+          const metal=!liveryMaps && (coat?.metal || paint===5 || paint===6 || (paint===3 && livery!=='P38J'));
           surface=name==='Exterior_fuselage'?(metal?'fuselageMetal':'fuselagePaint'):
             (metal?'airframeMetal':'airframePaint');
         }
-        this.queue(mesh,multiply(root,matrix),mesh.material.airframe && !mesh.material.authoredPaint ? paint : 0,surface);
+        const scheme=mesh.material.airframe && (!mesh.material.authoredPaint || paint===7)?paint:0;
+        const texture=mesh.material.authoredPaint ? liveryMaps?.[mesh.material.textureName] : undefined;
+        const exteriorPaint=mesh.material.airframe && !/prop|rotor|blade|spinner/i.test(name);
+        this.queue(mesh,multiply(root,matrix),scheme,surface,texture,exteriorPaint?coat:null);
       }
     }
     if (blur && rotors.size) {
@@ -512,11 +597,13 @@ class V7Renderer {
     }
   }
 
-  queue(mesh, matrix, paint = 0, finish=mesh.material.finish) {
+  queue(mesh, matrix, paint = 0, finish=mesh.material.finish, texture=mesh.texture, livery=null) {
     if (this.hangarView && paint===5) {
       finish=finish==='skin' || mesh.material.cylindrical?'fuselageMetal':'airframeMetal';
+    } else if (this.hangarView && paint===7 && (!finish || finish==='skin')) {
+      finish=finish==='skin' || mesh.material.cylindrical?'fuselagePaint':'airframePaint';
     }
-    const item = {mesh, matrix, paint, finish, contactMark:this.contactMark};
+    const item = {mesh, matrix, paint, finish, texture, livery, contactMark:this.contactMark};
     if (this.frustum) {
       const {center,half}=mesh.bounds ??= meshBounds(mesh);
       item.center=transform(matrix,center);
@@ -574,6 +661,7 @@ class V7Renderer {
     gl.uniform1i(this.u.tex,0);
     gl.uniform1i(this.u.finishMap,1);
     if (this.u.normalMap) gl.uniform1i(this.u.normalMap,2);
+    gl.uniform1i(this.u.liveryMap,3);
     return vp;
   }
 
@@ -583,8 +671,8 @@ class V7Renderer {
     const visible = ({center,half})=>!this.frustum || this.frustum.every(([x,y,z,d])=>
       x*center[0]+y*center[1]+z*center[2]+d+
         Math.abs(x)*half[0]+Math.abs(y)*half[1]+Math.abs(z)*half[2]>=0);
-    let boundFinish=null, boundMap=null, boundNormal=null;
-    const draw = ({mesh,matrix,paint,finish,contactMark}) => {
+    let boundFinish=null, boundMap=null, boundNormal=null, boundLivery;
+    const draw = ({mesh,matrix,paint,finish,texture,contactMark,livery}) => {
       const m = mesh.material;
       const surface=CABIN_FINISHES[finish] ?? HANGAR_FINISHES[finish];
       gl.uniformMatrix4fv(u.world,false,matrix);
@@ -606,14 +694,24 @@ class V7Renderer {
       gl.uniform1i(u.paint,paint);
       gl.uniform1i(u.contactMark,contactMark);
       gl.uniform1f(u.glass,m.glass??0);
-      gl.uniform1i(u.textured,Boolean(mesh.texture));
-      if (mesh.texture) gl.bindTexture(gl.TEXTURE_2D,mesh.texture);
+      gl.uniform1i(u.textured,Boolean(texture));
+      if (texture) gl.bindTexture(gl.TEXTURE_2D,texture);
       if (u.normalScale) gl.uniform1f(u.normalScale,m.normalMap?m.normalScale:0);
       if (m.normalMap && m.normalMap!==boundNormal) {
         boundNormal=m.normalMap;
         gl.activeTexture(gl.TEXTURE2);
         gl.bindTexture(gl.TEXTURE_2D,boundNormal);
         gl.activeTexture(gl.TEXTURE0);
+      }
+      if (livery!==boundLivery) {
+        boundLivery=livery;
+        if (livery) {
+          gl.activeTexture(gl.TEXTURE3);
+          gl.bindTexture(gl.TEXTURE_2D,livery.texture);
+          gl.activeTexture(gl.TEXTURE0);
+          gl.uniform4f(u.liveryCoat,...livery.lower,livery.strength);
+          gl.uniform2f(u.liveryProjection,1/livery.scale,Number(livery.metal));
+        } else gl.uniform4f(u.liveryCoat,0,0,0,0);
       }
       this.attribute(a.position,mesh.p,3); this.attribute(a.normal,mesh.n,3); this.attribute(a.uv,mesh.uv,2);
       if (mesh.indices) {

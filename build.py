@@ -184,6 +184,57 @@ def glb_triangles(glb, name):
     return [vertices[i:i+3] for i in range(0, len(vertices), 3)]
 
 
+def indexed_skin(glb, name):
+    size = struct.unpack_from('<I', glb, 12)[0]
+    doc = json.loads(glb[20:20+size])
+
+    def values(index, row):
+        accessor = doc['accessors'][index]
+        view = doc['bufferViews'][accessor['bufferView']]
+        offset = size+28+view.get('byteOffset', 0)+accessor.get('byteOffset', 0)
+        stride = struct.calcsize(row)
+        return list(struct.iter_unpack(row, glb[offset:offset+stride*accessor['count']]))
+
+    node = next(node for node in doc['nodes'] if node['name']==name)
+    for primitive in doc['meshes'][node['mesh']]['primitives']:
+        attrs = primitive['attributes']
+        points = [p+n for p,n in zip(values(attrs['POSITION'],'<3f'),values(attrs['NORMAL'],'<3f'))]
+        indices = [i for i, in values(primitive['indices'],'<H')]
+        yield from ([points[i] for i in indices[k:k+3]] for k in range(0,len(indices),3))
+
+
+def decal_skin(skin, region, side):
+    z0,z1,y0,y1 = region
+    selection = axis_planes([(0,.018*side,side),(1,y0,1),(1,y1,-1),(2,z0,1),(2,z1,-1)])
+    projected = []
+    for face in keep_volume(skin,selection):
+        for x,y,z,nx,ny,nz in face:
+            u = (z-z0)/(z1-z0)
+            projected.extend((x+side*.009,y,z,nx,ny,nz,u if side<0 else 1-u,(y1-y)/(y1-y0)))
+    return base64.b64encode(struct.pack(f'<{len(projected)}f',*projected)).decode()
+
+
+def bomber_marking_data(cabin, liberator):
+    unpacked = list(struct.iter_unpack('<6f',base64.b64decode(cabin['outerFuselage'])))
+    fortress = [unpacked[i:i+3] for i in range(0,len(unpacked),3)]
+    b24 = list(indexed_skin(liberator,'Exterior_fuselage'))
+    data = {key:[decal_skin(skin,region,side) for side in (-1,1)] for key,skin,region in [
+        ('B17G',fortress,(-9.27,-6.68,-.63,.38)), ('B24J',b24,(-9.28,-6.61,-.60,.44))]}
+    for key,skins,region in [
+        ('B17G',[(1, cabin['tailFin']),(-1,cabin['tailFin'])],(7.33,9.73,1.22,2.72)),
+        ('B24J',[(1,'Exterior_twin_fin_-1'),(-1,'Exterior_twin_fin_1')],(7.13,9.24,1.08,2.36)),
+    ]:
+        for side,source in skins:
+            if key=='B17G':
+                points = list(struct.iter_unpack('<6f',base64.b64decode(source)))
+                faces = [points[i:i+3] for i in range(0,len(points),3)]
+            else:
+                faces = [f for f in indexed_skin(liberator,source)
+                         if all(side*p[3]>.5 for p in f)]
+            data[key].append(decal_skin(faces,region,side))
+    return data
+
+
 def waist_framing(lining):
     """Fit the interior frames and stringers to the actual cabin cross-sections."""
     def section(z):
@@ -348,24 +399,51 @@ def main():
                   for key, stem in MODELS.items()}
         cabin = geometry(package.read('originals/B17G.obj'), package.read('models/B17G_Exterior.glb'))
     models['P51D'] = base64.b64encode((ROOT / 'assets/mustang/p51d.glb').read_bytes()).decode()
-    for key in ('FW190', 'BF109', 'SPITFIRE'):
+    for key in ('FW190', 'BF109', 'SPITFIRE', 'ME262', 'FW190D9', 'ME163', 'ME410', 'P47D', 'P38J'):
         models[key] = base64.b64encode((ROOT / 'assets/fighters' / f'{key.lower()}.glb').read_bytes()).decode()
     for key in ('B17G', 'B24J'):
         path = ROOT / 'assets/bombers' / f'{key.lower()}-cockpit.glb'
         models[f'{key}_COCKPIT'] = base64.b64encode(path.read_bytes()).decode()
-    models['B24J'] = base64.b64encode((ROOT / 'assets/bombers/b24j-exterior.glb').read_bytes()).decode()
+    liberator = (ROOT / 'assets/bombers/b24j-exterior.glb').read_bytes()
+    models['B24J'] = base64.b64encode(liberator).decode()
     models['BOMB_500'] = base64.b64encode((ROOT / 'assets/bomb-run/bomb-500.glb').read_bytes()).decode()
-    scripts = ['math.js', 'aircraft.js', 'audio.js', 'materials.js', 'renderer.js', 'cabin.js', 'flight-instruments.js', 'mission.js',
-               'ui.js', 'instruments.js', 'radar.js', 'game.js']
+    scripts = ['math.js', 'aircraft.js', 'audio.js', 'materials.js', 'renderer.js', 'cabin.js', 'flight-instruments.js', 'mission.js', 'bomber-markings.js',
+               'ui.js', 'instruments.js', 'radar.js', 'leaderboard.js', 'game.js']
     declarations = f'const V7_MODELS = {json.dumps(models)};\nconst V7_CABIN = {json.dumps(cabin)};'
     radio = json.loads((source / 'radio-voices.json').read_text(encoding='utf-8'))
     radio.update(json.loads((source / 'stage-voices.json').read_text(encoding='utf-8')))
+    radio.update(json.loads((source / 'multikill-voices.json').read_text(encoding='utf-8')))
     for kind in ('overheat', 'jam'):
         radio[kind] = base64.b64encode((source / f'{kind}-voice.pcm').read_bytes()).decode()
     declarations += f'\nconst RADIO_VOICES = {json.dumps(radio)};'
     photos = {key: base64.b64encode((ROOT / 'assets/bomb-run' / name).read_bytes()).decode()
               for key, name in [('B17G', 'b17-release.jpg'), ('B24J', 'b24-release.jpg')]}
     declarations += f'\nconst BOMB_RUN_PHOTOS = {json.dumps(photos)};'
+    art = ROOT/'assets/bombers/nose-art'
+    markings = json.loads((art/'roster.json').read_text(encoding='utf-8'))
+    for name, row in markings.items():
+        for kind in ('portrait','decal'):
+            path = art/f'{name}-{kind}.png'
+            if path.exists():
+                row[kind] = base64.b64encode(path.read_bytes()).decode()
+    declarations += f'\nconst BOMBER_MARKINGS = {json.dumps(markings)};'
+    declarations += f'\nconst BOMBER_DECAL_SKINS = {json.dumps(bomber_marking_data(cabin,liberator))};'
+    paint_folder = ROOT/'assets/fighters/p47d-liveries'
+    liveries = {}
+    for key,name in [('hairless-joe','Hairless Joe'), ('anamosa-ii','Anamosa II'), ('eileen','Eileen')]:
+        liveries[key] = {'name':name,'textures':{
+            slot+'.png':base64.b64encode((paint_folder/f'{key}-{slot}.jpg').read_bytes()).decode()
+            for slot in ('paint1','paint1-starboard','cowl')
+        }}
+    declarations += f'\nconst P47_LIVERIES = {json.dumps(liveries)};'
+    paint_folder = ROOT/'assets/liveries'
+    liveries = json.loads((paint_folder/'roster.json').read_text(encoding='utf-8'))
+    for key, livery in liveries.items():
+        livery['texture'] = base64.b64encode((paint_folder/f'{key.lower()}.jpg').read_bytes()).decode()
+    declarations += f'\nconst AIRFRAME_LIVERIES = {json.dumps(liveries)};'
+    music = ROOT / 'assets' / 'music'
+    soundtrack = {path.stem:base64.b64encode(path.read_bytes()).decode() for path in sorted(music.glob('*.mp3'))}
+    declarations += f'\nconst SOUNDTRACKS = {json.dumps(soundtrack)};'
     contents = '\n\n'.join((source / name).read_text(encoding='utf-8') for name in scripts)
     page = (source / 'page.html').read_text(encoding='utf-8')
     (ROOT / 'index.html').write_text(

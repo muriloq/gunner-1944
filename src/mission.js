@@ -12,6 +12,8 @@ const FRAME_LOCK = 'LOCK · FRAME / AIRFRAME';
 const TRAVEL_LOCK = 'LOCK · TRAVEL LIMIT';
 const JAM_TRANSFER_LOCK = 'JAM · SWITCH STATIONS AND RETURN';
 const KILL_POINTS_PER_WAVE = 100;
+const MULTIKILL_POINTS_PER_WAVE = 50;
+const MULTIKILL_WINDOW = 1.25;
 const HIT_POINTS_PER_WAVE = 25;
 const WING_LOSS_POINTS = 200;
 const ESCORT_LOSS_POINTS = 100;
@@ -49,12 +51,31 @@ const FIGHTER_PASSES = {
   dive: {entry:[575,165,320], speed:177, lead:2.6, breakRange:345, peel:[165,-235]},
   'low-front': {entry:[420,-122,720], speed:166, lead:1.8, breakRange:185, peel:[400,-155]},
   stern: {entry:[160,24,-365], speed:164, lead:3.6, breakRange:165, peel:[425,-75]},
-  'low-stern': {entry:[185,-180,-575], speed:132, lead:3.6, breakRange:255, peel:[425,-115]}
+  'low-stern': {entry:[185,-180,-575], speed:132, lead:3.6, breakRange:255, peel:[425,-115]},
+  jet: {entry:[540,125,-1230], speed:223, lead:6.5, breakRange:190, peel:[310,-145], passes:1},
+  komet: {entry:[385,-330,-1180], speed:235, lead:6.1, breakRange:240, peel:[260,-280], passes:1},
+  hornisse: {entry:[330,30,-620], speed:156, lead:4.5, breakRange:215, peel:[370,-95], passes:1}
 };
 const FIGHTER_WAVES = [
   ['flank','head-on'], ['low-front','dive'], ['stern','head-on'], ['flank','low-stern'],
   ['head-on','dive'], ['low-stern','stern']
 ];
+const ME262_HIT_VOLUMES = [
+  [[0,.28,0],[.73,.79,5.32]],
+  [[0,-.17,.81],[6.3,.29,1.52]],
+  [[-2.28,-.64,1.45],[.50,.50,1.94]],
+  [[2.28,-.64,1.45],[.50,.50,1.94]]
+];
+// Jet flights reinforce selected waves. Regular piston groups spawn regardless.
+function jetEncounterSize(stage,waveInStage) {
+  if (stage<2) return 0;
+  if (stage===2) return waveInStage===7?1:0;
+  if (stage===3) return waveInStage===8?2:0;
+  if (waveInStage===5 || waveInStage===9) return Math.min(5,Math.floor(stage/2)+1);
+  if (stage>=6 && waveInStage===7) return Math.min(4,Math.floor(stage/2));
+  if (stage>=8 && waveInStage===3) return 3;
+  return 0;
+}
 
 function altitudeValue(points,height) {
   for (let i=1;i<points.length;i++) {
@@ -228,6 +249,23 @@ const CELEBRATIONS = [
   ['I got him!','Peguei ele!'], ['You got him!','Você pegou ele!'], ['Bogey down!','Bandido abatido!'],
   ['Scratch one!','Menos um!'], ['That’s one down!','Mais um abatido!'], ['He’s going down!','Ele está caindo!']
 ];
+const MULTIKILL_NAMES = [
+  ['krauts','Krauts','alemães'], ['bogeys','bogeys','bandidos'],
+  ['enemies','enemies','inimigos'], ['adversaries','adversaries','adversários']
+];
+const MULTIKILL_MODELS = {
+  FW190:'Fw 190s', BF109:'Bf 109s', FW190D9:'Fw 190 Doras', ME262:'Me 262 jets',
+  ME163:'Me 163 Komets', ME410:'Me 410 Hornisses'
+};
+
+function radioNumberClips(count) {
+  const clip=n=>`multi-number-${n}`;
+  if (count<20 || count<100 && count%10===0) return [clip(count)];
+  if (count<100) return [clip(count-count%10),clip(count%10)];
+  if (count<1000) return [clip(Math.floor(count/100)),'multi-hundred',
+    ...(count%100?radioNumberClips(count%100):[])];
+  return String(count).split('').map(clip);
+}
 const ENEMY_CALLOUTS = [
   ['Bandits','Bandidos'], ['Enemy fighters','Caças inimigos'], ['Bogeys','Bandidos'],
   ['Enemies','Inimigos'], ['Krauts','Alemães'], ['Luftwaffe','Luftwaffe'], ['Hostiles','Hostis']
@@ -236,7 +274,10 @@ const ENEMY_TYPES = {
   FW190:['Focke-Wulf','Focke-Wulfs','Fw 190'],
   BF109:['Messerschmitt','Messerschmitts','Bf 109']
 };
-const ESCORT_TYPES = {P51D:['Mustang','P-51D Mustang'], SPITFIRE:['Spitfire','Spitfire Mk IX']};
+const ESCORT_TYPES = {P51D:['Mustang','P-51D Mustang'], SPITFIRE:['Spitfire','Spitfire Mk IX'],
+  P47D:['Thunderbolt','P-47D Thunderbolt'], P38J:['Lightning','P-38J Lightning']};
+const SPECIAL_CONTACTS = {FW190D9:['Fw 190 Dora','Fw 190 Dora'],
+  ME163:['Komet rocket fighters','interceptadores Komet'], ME410:['Me 410 Hornisse','Me 410 Hornisse']};
 const CLOCK_DIRECTIONS = [
   'ahead','starboard-bow','starboard-bow','starboard','starboard-quarter','starboard-quarter',
   'astern','port-quarter','port-quarter','port','port-bow','port-bow'
@@ -366,7 +407,8 @@ class Mission {
     this.time=0; this.wave=0; this.stage=1; this.nextWave=0; this.kills=0; this.escortKills=0;
     this.stageBonus=0; this.priorWingLosses=0; this.priorEscortLosses=0;
     this.stageReport=null; this.bombs=[];
-    this.killPoints=0; this.hitPoints=0; this.integrity=100; this.shake=0; this.lastImpact=null;
+    this.killPoints=0; this.hitPoints=0; this.multikillPoints=0; this.killSeries=[];
+    this.integrity=100; this.shake=0; this.lastImpact=null;
     this.enemyImpacts=[];
     this.side=1; this.stationSince=0; this.cross=null; this.command=[0,0]; this.viewCommand=[0,0]; this.warning=''; this.blockTone=false;
     this.guns=Object.fromEntries(GUN_POSTS.map(s => [s,{yaw:0,pitch:POST_REST_PITCH[s]??0,rangeYards:400,
@@ -384,7 +426,7 @@ class Mission {
     this.radio=[]; this.radioUntil=0;
     const radioRandom=seededRandom(seed ^ 0xbb67ae85);
     this.radioVariants={enemy:Math.floor(radioRandom()*ENEMY_CALLOUTS.length),
-      escort:Math.floor(radioRandom()*2), bearing:Math.floor(radioRandom()*3)};
+      escort:Math.floor(radioRandom()*2), bearing:Math.floor(radioRandom()*3), multi:0};
     this.telemetry={shots:0,blocked:0,missed:0,playerHits:0,ownHits:0,enemyHits:0,enemyTracers:0,escortTracers:0,wingHits:0,escortHits:0,jams:0};
     this.spawnWave();
     for (const e of this.escorts) this.contact([e],true);
@@ -396,7 +438,7 @@ class Mission {
 
   get lossPoints() { return this.wingLosses*WING_LOSS_POINTS+this.escortLosses*ESCORT_LOSS_POINTS; }
 
-  get score() { return this.killPoints+this.hitPoints+this.stageBonus-this.lossPoints; }
+  get score() { return this.killPoints+this.hitPoints+this.multikillPoints+this.stageBonus-this.lossPoints; }
 
   get bombers() { return [this.player,...this.wingmen.filter(a=>a.hp>0)]; }
 
@@ -420,10 +462,16 @@ class Mission {
     });
     this.escorts=Array.from({length:this.stage+1},(_,i)=>{
       const right=i%2===1, row=Math.floor(i/2);
-      const key=right?'SPITFIRE':'P51D';
+      const replacements=Math.floor(this.stage/2);
+      const key=i>=this.stage+1-replacements?(this.stage===2 || (this.stage-i)%2===0?'P47D':'P38J'):
+        i===1?'SPITFIRE':'P51D';
       const id=this.stage===1?(right?'spitfire':'mustang'):`escort-${this.stage}-${i+1}`;
       const escort=aircraft(id,key,position([(right?115:-84)+(right?1:-1)*row*52,
         (right?48:38)+row*12,(right?-45:-67)-row*36]),yaw+(right?-.03:.03),115);
+      if (key==='P47D') {
+        const index=this.stage-2+i-(this.stage+1-replacements);
+        escort.livery=P47_LIVERY_ORDER[index%P47_LIVERY_ORDER.length];
+      }
       escort.offset=[(right?108:-82)+(right?1:-1)*row*46,42+row*12,-65-row*36];
       escort.mode='cover';
       escort.hp=2;
@@ -449,15 +497,21 @@ class Mission {
     this.groups=[];
     this.bullets=[];
     this.tracerRemnants=[];
-    this.radio=[];
     this.evasion.order=null;
     this.rhythm=this.rhythm?new RhythmFire(this.rules.tapWindow):null;
-    this.sound.endRadio?.();
+    this.closeCombatRadio();
   }
 
   advanceBombRun(dt) {
     const report=this.stageReport;
     if (report.ready) return;
+    if (this.radio.length && this.time>=this.radioUntil) {
+      this.broadcast(this.radio.shift());
+      report.nextRelease=Math.max(report.nextRelease,this.radioUntil);
+    }
+    if (this.call?.kill && this.time<this.radioUntil) {
+      report.nextRelease=Math.max(report.nextRelease,this.radioUntil);
+    }
     this.flyBomberElement(dt);
     for (const bomb of this.bombs) {
       bomb.velocity[1]-=G*dt;
@@ -479,10 +533,9 @@ class Mission {
       report.nextRelease=this.time+.095;
       return;
     }
-    const [nameKey,name]=bomber.callsign;
+    const [,name]=bomber.callsign;
     const type=bomber.key==='B24J'?'B-24':'B-17';
-    this.broadcast({en:`${type} ${name}, bombs away!`,pt:`${type} ${name}, bombas lançadas!`,
-      clips:[`bomber-${nameKey}`,'bombs-0']});
+    this.broadcast({en:`${type} ${name}, bombs away!`,pt:`${type} ${name}, bombas lançadas!`});
     report.lastRelease=release;
     report.releasing=null;
     report.index++;
@@ -507,12 +560,13 @@ class Mission {
     this.cross=null;
     for (const gun of Object.values(this.guns)) {
       Object.assign(gun,{ammo:MAX_AMMO,heat:0,overheated:false,jam:null,clearJamAt:0,cooldown:0,flash:0,recoil:0,
-        cases:[],ai:{...gun.ai,senseAt:this.time,target:null,pending:null,burst:0,rest:.2}});
+        cases:[],focusedBurst:null,ai:{...gun.ai,senseAt:this.time,target:null,pending:null,burst:0,rest:.2}});
     }
     this.acquirePost(turretDisabled(this.guns[this.side])?
       GUN_POSTS.find(side=>!turretDisabled(this.guns[side])) ?? this.side:this.side);
     this.formSquadron();
     this.spawnWave();
+    for (const escort of this.escorts) this.contact([escort],true);
     return true;
   }
 
@@ -521,10 +575,27 @@ class Mission {
     else this.radio.push(call);
   }
 
-  broadcast(call, alarm = null) {
+  broadcast(call) {
     this.call=call;
-    const duration=this.sound.radioCall(call.en,{alarm,clips:call.clips}) || 0;
-    this.radioUntil=this.time+Math.max(alarm?4:call.en.length>32?3.6:2.1,duration+.16);
+    const duration=call.clips?.length?(this.sound.radioCall(call.en,{clips:call.clips}) || 0):0;
+    this.radioUntil=this.time+Math.max(call.en.length>32?3.6:2.1,duration+.16);
+  }
+
+  gunAlert(call) {
+    this.sound.playFrameBlock();
+    // Keep an audible call and its caption together until the call ends.
+    if (this.call?.clips?.length && this.time<this.radioUntil) this.queueCall(call,true);
+    else this.broadcast(call);
+  }
+
+  closeCombatRadio() {
+    this.radio=this.radio.filter(call=>call.kill);
+    this.updateKillCalls(true);
+    if (!this.call?.kill || this.time>=this.radioUntil) {
+      this.sound.endRadio?.();
+      this.radioUntil=this.time;
+      if (this.radio.length) this.broadcast(this.radio.shift());
+    }
   }
 
   contact(group,ally = false) {
@@ -538,8 +609,19 @@ class Mission {
     if (ally) {
       const variant=this.radioVariants.escort++%2, [name,namePt]=ESCORT_TYPES[a.key];
       const line=variant===0?`Friendly ${name}!`:`${name} escort in sight!`;
-      this.queueCall({en:`${line} ${tail}`,pt:`Escolta! ${namePt}, ${ptBearing}, ${heightPt}.`,
-        clips:[`friendly-${a.key}-${variant}`,tailClip]});
+      this.queueCall({en:`${line} ${tail}`,pt:`Escolta! ${namePt}, ${ptBearing}, ${heightPt}.`});
+      return;
+    }
+    if (a.key==='ME262') {
+      const countWord=['','One','Two','Three','Four','Five'][count];
+      this.queueCall({en:`${countWord} Me 262 ${count===1?'jet':'jets'}! ${tail}`,
+        pt:`${count} × Me 262 a jato! ${ptBearing}, ${heightPt}.`,clips:[`jet-contact-${count}`,tailClip]});
+      return;
+    }
+    if (SPECIAL_CONTACTS[a.key]) {
+      const [en,pt]=SPECIAL_CONTACTS[a.key];
+      this.queueCall({en:`${en}! ${tail}`,pt:`${pt}! ${ptBearing}, ${heightPt}.`,
+        clips:[`contact-${a.key}`,tailClip]});
       return;
     }
     const variant=this.radioVariants.enemy++%ENEMY_CALLOUTS.length;
@@ -558,23 +640,36 @@ class Mission {
     const tactics=FIGHTER_WAVES[(waveInStage-1)%FIGHTER_WAVES.length];
     for (const [index,tactic] of tactics.entries()) {
       const side=index===0?1:-1;
-      const key=(this.wave+(side<0 ? 1:0))%2 ? 'FW190' : 'BF109';
-      const {entry:[lateral,high,ahead],speed,lead}=FIGHTER_PASSES[tactic];
-      const patrol=formationOffset(this.player.yaw,[side*lateral,high,ahead]);
-      const waiting=V.add(this.player.pos,patrol);
-      const target=this.pickBomber(waiting,tactic,side,null);
-      const intercept=V.sub(V.add(target.pos,V.scale(target.vel,lead)),waiting);
-      const heading=Math.atan2(intercept[0],intercept[2]);
-      const g={side,tactic,target,members:[],stage:'attack',stageAge:0,born:this.time,passes:0};
-      for (let i=0;i<size;i++) {
-        const stagger=formationOffset(heading,[-side*i*24,i*5,-i*37]);
-        const a=aircraft(++this.sequence,key,V.add(waiting,stagger),heading,speed-12+i);
-        a.slot=i; a.hp=2; a.spawnWave=this.wave; g.members.push(a);
-      }
-      this.groups.push(g);
-      this.contact(g.members);
+      const regular=(this.wave+(side<0 ? 1:0))%2 ? 'FW190' : 'BF109';
+      const doraWave=waveInStage===3 || (this.stage>=4 && waveInStage===6) ||
+        (this.stage>=7 && waveInStage===10);
+      const key=regular==='FW190' && this.stage>=2 && doraWave?'FW190D9':regular;
+      this.spawnFighterGroup(key,tactic,side,size);
+    }
+    const jets=jetEncounterSize(this.stage,waveInStage);
+    if (jets) this.spawnFighterGroup('ME262','jet',(this.stage+waveInStage)%2?1:-1,jets);
+    if (this.stage===1 && waveInStage===6) this.spawnFighterGroup('ME410','hornisse',-1,2);
+    if (this.stage>=2 && (waveInStage===4 || (this.stage>=5 && waveInStage===8))) {
+      this.spawnFighterGroup('ME163','komet',1,this.stage>=4?2:1);
     }
     this.nextWave=this.time+this.rules.waveInterval;
+  }
+
+  spawnFighterGroup(key,tactic,side,size) {
+    const {entry:[lateral,high,ahead],speed,lead}=FIGHTER_PASSES[tactic];
+    const patrol=formationOffset(this.player.yaw,[side*lateral,high,ahead]);
+    const waiting=V.add(this.player.pos,patrol);
+    const target=this.pickBomber(waiting,tactic,side,null);
+    const intercept=V.sub(V.add(target.pos,V.scale(target.vel,lead)),waiting);
+    const heading=Math.atan2(intercept[0],intercept[2]);
+    const g={side,tactic,target,members:[],stage:'attack',stageAge:0,born:this.time,passes:0};
+    for (let i=0;i<size;i++) {
+      const stagger=formationOffset(heading,[-side*i*24,i*5,-i*37]);
+      const a=aircraft(++this.sequence,key,V.add(waiting,stagger),heading,speed-12+i);
+      a.slot=i; a.hp=2; a.spawnWave=this.wave; g.members.push(a);
+    }
+    this.groups.push(g);
+    this.contact(g.members);
   }
 
   pickBomber(from,tactic,side,group) {
@@ -633,8 +728,9 @@ class Mission {
   pilotShot(a,target,team,trackThreat=false) {
     const matrix=modelMatrix(a);
     // The visual muzzle uses the original model centerline; wing emitters alternate.
-    const wingGuns=a.key==='P51D' || a.key==='SPITFIRE' || a.key==='FW190';
-    const muzzle=wingGuns?[(a.rounds%2?1:-1)*(a.key==='FW190'?1.35:1.95),-.10,.75]:[0,.17,3.15];
+    const wingGuns=['P51D','SPITFIRE','FW190','FW190D9','P47D'].includes(a.key);
+    const muzzle=a.key==='ME262'?[(a.rounds%2?1:-1)*.24,.32,4.36]:
+      wingGuns?[(a.rounds%2?1:-1)*(a.key==='FW190'?1.35:1.95),-.10,.75]:[0,.17,3.15];
     const from=transform(matrix,muzzle);
     const d=V.sub(target.pos,from), distance=V.length(d);
     const escort=team==='escort';
@@ -745,8 +841,8 @@ class Mission {
       if (g.stage==='attack' && living.every(a=>a.breakaway)) {
         g.stage='egress'; g.stageAge=0; g.passes++;
       } else if (g.stage==='egress' && g.stageAge>=3.5) {
-        g.stage='regroup'; g.stageAge=0;
-        g.target=this.pickBomber(lead.pos,g.tactic,g.side,g);
+        g.stage=g.passes>=(profile.passes ?? Infinity)?'leave':'regroup'; g.stageAge=0;
+        if (g.stage==='regroup') g.target=this.pickBomber(lead.pos,g.tactic,g.side,g);
       } else if (g.stage==='regroup' && (g.stageAge>15 || V.length(V.sub(this.fighterRally(g,lead),lead.pos))<205)) {
         g.stage=g.passes>=2?'leave':'attack'; g.stageAge=0;
         for (const a of living) a.breakaway=null;
@@ -787,10 +883,15 @@ class Mission {
           aim=this.fighterRally(g,a);
           speed=Math.max(155,profile.speed);
         } else {
-          aim=V.add(a.pos,formationOffset(target.yaw,[g.side*1800,72,-420]));
-          speed=158;
+          aim=V.add(a.pos,profile.passes ? V.scale(direction(a.yaw,0),1800) :
+            formationOffset(target.yaw,[g.side*1800,72,-420]));
+          speed=profile.passes?profile.speed:158;
         }
-        fly(a,aim,speed,dt);
+        if (a.key==='ME163' && a.breakaway) {
+          // After the powered intercept, depart in a descending glide.
+          aim[1]=a.pos[1]-160;
+          fly(a,aim,125,dt,{climb:0,descent:22});
+        } else fly(a,aim,speed,dt);
       }
     }
     if (this.time>=(this.nextEscortDecision ?? 0)) {
@@ -848,7 +949,8 @@ class Mission {
   updateEnemyAudio() {
     if (!this.sound.ctx) return;
     const listener=this.audioListener(modelMatrix(this.player));
-    this.sound.syncFighterEngines(this.enemies.map(({id,key,pos,vel,speed})=>
+    const contacts=this.enemies.filter(a=>a.key!=='ME163' || !a.breakaway);
+    this.sound.syncFighterEngines(contacts.map(({id,key,pos,vel,speed})=>
       ({id,key,speed,...spatialFlightAudio(pos,vel,listener)})));
   }
 
@@ -961,11 +1063,13 @@ class Mission {
     return !this.cabin.blocked(gun) && !this.cabin.structure.hit(gun.muzzle,end);
   }
 
-  trigger(wantsFire,side=this.side,command=this.command,human=true,triggerInput=wantsFire) {
+  trigger(wantsFire,side=this.side,command=this.command,human=true,triggerInput=wantsFire,focused=human) {
+    const active=this.guns[side];
+    if (!wantsFire || !focused) active.focusedBurst=null;
     if (human) this.observeTrigger(triggerInput);
     else if (!wantsFire) return;
-    const active=this.guns[side];
     if (turretDisabled(active)) {
+      active.focusedBurst=null;
       if (human) this.warning='';
       return;
     }
@@ -977,6 +1081,7 @@ class Mission {
       if (!wantsFire || !warning) this.blockTone=false;
     }
     if (!wantsFire || warning) {
+      active.focusedBurst=null;
       if (human && wantsFire && warning!==OVERHEAT_LOCK && (!active.jam || this.cross) && !this.blockTone) {
         this.telemetry.blocked++;
         this.sound.playFrameBlock();
@@ -991,12 +1096,19 @@ class Mission {
     const jamChance=.0018+.018*active.heat**3;
     if ((human?this.jamRandom():this.crewRandom())<jamChance) {
       active.jam='release';
+      active.focusedBurst=null;
       if (!human) { active.clearJamAt=this.time+3; return; }
       this.warning=JAM_RELEASE_LOCK;
       this.telemetry.jams++;
-      this.broadcast({en:'Gun jammed! Release, switch posts, then return!',
-        pt:'Pane na Browning! Solte o gatilho, troque de posto e volte.'},'jam');
+      this.gunAlert({en:'Gun jammed! Release, switch posts, then return!',
+        pt:'Pane na Browning! Solte o gatilho, troque de posto e volte.'});
       return;
+    }
+    let burst=null;
+    if (focused) {
+      burst=active.focusedBurst;
+      if (!burst || this.time-burst.lastShot>SHOT_INTERVAL*2) active.focusedBurst=burst={};
+      burst.lastShot=this.time;
     }
     const root=modelMatrix(this.player);
     for (const [i,gun] of barrels) {
@@ -1004,7 +1116,7 @@ class Mission {
       const from=transform(root,gun.muzzle), d=transform(root,gun.direction,0);
       const inherited=aircraftPointVelocity(this.player,gun.muzzle,root);
       this.bullets.push({pos:from,previous:from,vel:V.add(inherited,V.scale(d,SHOT_SPEED)),
-        team:'player',human,station:side,life:2.4,fresh:true});
+        team:'player',human,station:side,burst,life:2.4,fresh:true});
       active.belt++;
       if (isWaistPost(side)) active.cases.push(spentCase(stations[i],gun,active.recoil,active.belt));
       active.ammo--;
@@ -1025,7 +1137,7 @@ class Mission {
       this.warning=OVERHEAT_LOCK;
       const stationName={1:'boreste','-1':'bombordo',0:'cauda',[CHIN_POST]:'torre de queixo',
         [DORSAL_POST]:'torre dorsal',[BALL_POST]:'torre ventral'}[side];
-      this.broadcast({en:'Gun overheated! Let it cool!',pt:`Browning de ${stationName} superaquecida. Aguarde esfriar.`},'overheat');
+      this.gunAlert({en:'Gun overheated! Let it cool!',pt:`Browning de ${stationName} superaquecida. Aguarde esfriar.`});
     }
   }
 
@@ -1071,9 +1183,10 @@ class Mission {
       const others=b.team==='enemy' ? allies : enemies;
       for (const a of others) {
         if (a.hp<=0) continue;
-        const collisionCenter = [0,0,0];
+        const localFrom=inversePoint(previousModelMatrix(a),from), localTo=inversePoint(modelMatrix(a),to);
         const radii=Array.isArray(a.slot)?[11,2.0,9]:[3.6,1.17,3.4];
-        const t=segmentEllipsoid(inversePoint(previousModelMatrix(a),from),inversePoint(modelMatrix(a),to),collisionCenter,radii);
+        const t=a.key==='ME262'?Math.min(...ME262_HIT_VOLUMES.map(([center,axes])=>
+          segmentEllipsoid(localFrom,localTo,center,axes))):segmentEllipsoid(localFrom,localTo,[0,0,0],radii);
         if (t<nearest) { nearest=t; target=a; ownHit=null; }
       }
       if (nearest===Infinity) {
@@ -1115,9 +1228,8 @@ class Mission {
     this.sound.playExplosion(true);
     this.queueCall({
       en:bomber?'We lost a bomber!':'Escort fighter down!',
-      pt:bomber?'Perdemos um bombardeiro!':'Perdemos um caça da escolta!',
-      clips:[bomber?'loss-bomber':'loss-escort']
-    },true);
+      pt:bomber?'Perdemos um bombardeiro!':'Perdemos um caça da escolta!'
+    });
   }
 
   confirmKill(target,bullet,point) {
@@ -1127,9 +1239,52 @@ class Mission {
     this.lastKillAt=this.time;
     this.effects.push({pos:point,age:0,color:1,large:true,vel:target.vel});
     this.sound.playExplosion(true);
-    const variant=bullet.human?1:2+(this.kills+this.escortKills-1)%(CELEBRATIONS.length-2);
-    const [en,pt]=CELEBRATIONS[variant];
-    this.queueCall({en,pt,clips:[`kill-${variant}`]},true);
+    const shooter=bullet.human?'player':bullet.burst?bullet.station:null;
+    if (shooter===null) return;
+    const burst=bullet.burst ?? bullet;
+    let series=this.killSeries.find(s=>s.shooter===shooter && s.bursts.has(burst)) ??
+      this.killSeries.findLast(s=>s.shooter===shooter && this.time-s.lastKill<=MULTIKILL_WINDOW);
+    if (!series) {
+      series={shooter,bursts:new Set(),model:target.key,count:0,bonus:0};
+      this.killSeries.push(series);
+    } else {
+      const bonus=MULTIKILL_POINTS_PER_WAVE*target.spawnWave;
+      this.multikillPoints+=bonus;
+      series.bonus+=bonus;
+    }
+    if (series.model!==target.key) series.model=null;
+    series.bursts.add(burst);
+    series.count++;
+    series.lastKill=this.time;
+  }
+
+  updateKillCalls(force=false) {
+    if (!this.killSeries.length) return;
+    const flying=force?null:new Set(this.bullets.map(b=>b.burst));
+    const calls=[];
+    this.killSeries=this.killSeries.filter(series=>{
+      if (!force && (this.time-series.lastKill<=MULTIKILL_WINDOW ||
+          [...series.bursts].some(burst=>flying.has(burst)))) return true;
+      if (series.count===1) {
+        const variant=series.shooter==='player'?1:2+(this.kills+this.escortKills-1)%(CELEBRATIONS.length-2);
+        const [en,pt]=CELEBRATIONS[variant];
+        calls.push({en,pt,clips:[`kill-${variant}`],kill:true});
+      } else {
+        const variant=this.radioVariants.multi++;
+        const useModel=variant%5===4 && MULTIKILL_MODELS[series.model];
+        const [noun,enName,ptName]=useModel?[series.model,useModel,useModel]:
+          MULTIKILL_NAMES[variant%MULTIKILL_NAMES.length];
+        const single=series.bursts.size===1;
+        const suffix=single?(variant%2?'fire':'burst'):'quick';
+        const finish={burst:'with a single burst',fire:'in a single burst of fire',quick:'in quick succession'}[suffix];
+        const {count}=series;
+        calls.push({en:`Nice kills, hotshot! ${count} ${enName} ${finish}!`,
+          pt:`Bela pontaria! ${count} ${ptName} ${single?'numa só rajada':'em rápida sucessão'}!`,
+          clips:['multi-praise',...radioNumberClips(count),`multi-${noun}`,`multi-${suffix}`],kill:true,bonus:series.bonus});
+      }
+      return false;
+    });
+    this.radio.unshift(...calls);
   }
 
   crewInput(side,dt,root,rhythm=false,support=false) {
@@ -1306,7 +1461,7 @@ class Mission {
     this.advanceGun(dt,!auto || Boolean(rhythm),true);
     if (rhythm) {
       const ammo=this.guns[side].ammo;
-      this.trigger(fire && side===this.side,this.side,rhythm.angles || this.command,!auto,wantsFire);
+      this.trigger(fire && side===this.side,this.side,rhythm.angles || this.command,!auto,wantsFire,true);
       if (rhythm.offBeat) {
         if (demo) this.demoMissShown=true;
         rhythm.penalize(this.time);
@@ -1314,9 +1469,10 @@ class Mission {
       else if (!rhythm.bursting && this.guns[side].ammo<ammo) rhythm.fired(this.time);
     } else if (!auto) this.trigger(wantsFire);
     for (const side of firingPosts) {
-      if ((auto && !rhythm) || side!==this.side) this.trigger(true,side,this.guns[side].ai.command,false);
+      if ((auto && !rhythm) || side!==this.side) this.trigger(true,side,this.guns[side].ai.command,false,true,side===this.side);
     }
     this.updateProjectiles(dt);
+    this.updateKillCalls();
     for (const e of this.effects) {
       e.age+=dt;
       if (e.vel) e.pos=V.add(e.pos,V.scale(e.vel,dt*.62));

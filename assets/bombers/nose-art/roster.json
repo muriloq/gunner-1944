@@ -1,0 +1,93 @@
+{
+  "nine": {
+    "name": "Nine-O-Nine",
+    "serial": "42-31909",
+    "group": "323 BS · 91 BG",
+    "tail": "231909",
+    "code": "OR-R",
+    "caption": "restoration",
+    "credit": "Gabi Lamberti · CC BY 2.0",
+    "olive": true
+  },
+  "shoo": {
+    "name": "Shoo Shoo Shoo Baby",
+    "serial": "42-32076",
+    "group": "401 BS · 91 BG",
+    "tail": "232076",
+    "code": "LL-E",
+    "caption": "restoration",
+    "credit": "Valder137 · CC BY 2.0"
+  },
+  "lace": {
+    "name": "A Bit o’ Lace",
+    "serial": "42-97976",
+    "group": "709 BS · 447 BG",
+    "tail": "297976",
+    "code": "IE-D",
+    "caption": "archive",
+    "credit": "John H. Bauman · USAAF / NARA",
+    "lateTail": "K"
+  },
+  "virginia": {
+    "name": "Virginia Lee II",
+    "serial": "42-97092",
+    "group": "447 BG",
+    "tail": "297092",
+    "caption": "illustration",
+    "side": 1
+  },
+  "skippy": {
+    "name": "L’il Skippy",
+    "serial": "43-38884",
+    "group": "447 BG",
+    "tail": "338884"
+  },
+  "sandusky": {
+    "name": "Sandusky Jo",
+    "serial": "44-6462",
+    "group": "447 BG",
+    "tail": "46462"
+  },
+  "jeanie": {
+    "name": "TNT Jeanie",
+    "serial": "44-6016",
+    "group": "447 BG",
+    "tail": "46016",
+    "caption": "illustration",
+    "alias": "TNT Katie II"
+  },
+  "youth": {
+    "name": "Miss Spent Youth",
+    "serial": "44-6823",
+    "group": "708 BS · 447 BG",
+    "tail": "46823",
+    "caption": "illustration"
+  },
+  "jersey": {
+    "name": "Jersey Bounce II",
+    "serial": "43-39054",
+    "group": "447 BG",
+    "tail": "339054",
+    "caption": "illustration",
+    "side": 1
+  },
+  "war": {
+    "name": "War Goddess",
+    "serial": "42-109816",
+    "group": "409 BS · 93 BG",
+    "tail": "2109816",
+    "code": "YM-N",
+    "caption": "illustration",
+    "olive": true
+  },
+  "ronnie": {
+    "name": "Ronnie",
+    "serial": "41-29144",
+    "group": "704 BS · 446 BG",
+    "tail": "129144",
+    "code": "FL-P",
+    "olive": true,
+    "block": true,
+    "tailBand": true
+  }
+}

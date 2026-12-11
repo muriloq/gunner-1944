@@ -2,6 +2,12 @@ function airDensityRatio(altitude) {
   return Math.max(.25,(1-clamp(altitude,0,14000)*2.25577e-5)**4.25588);
 }
 
+const P47_LIVERY_ORDER=['hairless-joe','anamosa-ii','eileen'];
+
+function aircraftLiveryOptions(key) {
+  return key==='P47D'?P47_LIVERY_ORDER:AIRFRAME_LIVERIES[key]?[key]:[];
+}
+
 const AIRCRAFT_SPECS = {
   FW190: {
     key: 'FW190',
@@ -20,6 +26,40 @@ const AIRCRAFT_SPECS = {
     weapons: '1× MG 151/20 + 2× MG 131',
     camoId: 2,
     description: 'Narrow fuselage with an inverted Daimler-Benz DB 605, side-mounted supercharger intake, and fast diving attacks on bomber flanks.'
+  },
+  ME262: {
+    key: 'ME262',
+    name: 'MESSERSCHMITT ME 262 A-1a SCHWALBE',
+    role: 'LUFTWAFFE JET INTERCEPTOR',
+    span: '12.51 m',
+    weapons: '4× MK 108 30 mm',
+    camoId: 2,
+    description: 'Swept wings, two wing-mounted Junkers Jumo 004 turbojets, and four nose-mounted cannon. Appears in small jet flights after stage one.'
+  },
+  FW190D9: {
+    key:'FW190D9', name:'FOCKE-WULF FW 190 D-9 DORA', role:'LUFTWAFFE INTERCEPTOR',
+    span:'10.51 m', weapons:'2× MG 151/20 + 2× MG 131', camoId:1,
+    description:'The long nose houses an inline Jumo 213 with an annular radiator. An extended rear fuselage balances the longer engine.'
+  },
+  ME163: {
+    key:'ME163', name:'MESSERSCHMITT ME 163 B KOMET', role:'LUFTWAFFE ROCKET INTERCEPTOR',
+    span:'9.33 m', weapons:'2× MK 108 30 mm', camoId:2,
+    description:'A tailless rocket interceptor that makes a short powered pass and departs in a glide.'
+  },
+  ME410: {
+    key:'ME410', name:'MESSERSCHMITT ME 410 A-1/U2 HORNISSE', role:'LUFTWAFFE HEAVY INTERCEPTOR',
+    span:'16.35 m', weapons:'4× MG 151/20 + 4× machine guns', camoId:2,
+    description:'A twin-engine heavy fighter with a two-seat glazed cockpit and remote rear-facing barbettes.'
+  },
+  P47D: {
+    key:'P47D', name:'REPUBLIC P-47D THUNDERBOLT', role:'USAAF ESCORT FIGHTER',
+    span:'12.43 m', weapons:'8× Browning M2 .50 Cal', camoId:3,
+    description:'A turbo-supercharged R-2800 radial, eight wing guns, and the late P-47D bubble canopy.'
+  },
+  P38J: {
+    key:'P38J', name:'LOCKHEED P-38J LIGHTNING', role:'USAAF ESCORT FIGHTER',
+    span:'15.85 m', weapons:'4× Browning M2 .50 Cal + 1× Hispano 20 mm', camoId:3,
+    description:'Twin Allison engines, chin intercoolers, and centerline guns concentrated in the nose.'
   },
   P51D: {
     key: 'P51D',
@@ -91,5 +131,35 @@ const FLIGHT = {
     speed: [[0,136.34],[6420,169.43],[11130,135]], climb: [[0,16.5],[4000,15],[11130,.508]],
     ceiling:11130, stall:40, cruise:126, acceleration:6, brake:7.2, descent:57, roll:86, bank:64,
     reference:'G-6 W.Nr. 16476 · 169.4 m/s at 6,420 m · 3,260 kg at takeoff for the ceiling test · combat power 2,600 RPM / 1.3 ata'
+  },
+  ME262: {
+    speed:[[0,217],[7000,236],[11450,208]], climb:[[0,17],[7000,9],[11450,.508]],
+    ceiling:11450, stall:53, cruise:200, acceleration:3.2, brake:5.1, descent:68, roll:68, bank:57,
+    reference:'Me 262 A-1a · 236 m/s at 7,000 m in captured-aircraft testing · other flight parameters are game estimates'
+  },
+  FW190D9: {
+    speed:[[0,165],[6500,190],[11500,151]], climb:[[0,17],[6500,11],[11500,.508]],
+    ceiling:11500, stall:44, cruise:146, acceleration:5.9, brake:7.6, descent:64, roll:108, bank:65,
+    reference:'Jumo 213A · game flight envelope'
+  },
+  ME163: {
+    speed:[[0,218],[6000,248],[12000,230]], climb:[[0,48],[6500,37],[12000,.508]],
+    ceiling:12000, stall:48, cruise:209, acceleration:11, brake:6.6, descent:65, roll:78, bank:60,
+    reference:'Walter HWK 109-509 · powered pass and glide approximated for play'
+  },
+  ME410: {
+    speed:[[0,145],[6700,172],[10000,140]], climb:[[0,10],[6000,6],[10000,.508]],
+    ceiling:10000, stall:48, cruise:130, acceleration:4, brake:5.5, descent:54, roll:56, bank:53,
+    reference:'Twin DB 603A · game flight envelope'
+  },
+  P47D: {
+    speed:[[0,153],[9100,193],[12500,163]], climb:[[0,13],[7500,11],[12500,.508]],
+    ceiling:12500, stall:50, cruise:136, acceleration:4.8, brake:6.8, descent:72, roll:90, bank:64,
+    reference:'R-2800 Double Wasp · game flight envelope'
+  },
+  P38J: {
+    speed:[[0,152],[7600,187],[12200,147]], climb:[[0,16],[7000,12],[12200,.508]],
+    ceiling:12200, stall:43, cruise:132, acceleration:5.4, brake:6.3, descent:55, roll:68, bank:62,
+    reference:'Twin Allison V-1710 · game flight envelope'
   }
 };

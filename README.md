@@ -1,8 +1,12 @@
 # B-17 Gunner 1944
 
-Open [index.html](index.html) in your browser to play offline. It includes modeled cockpits for all six aircraft. Drag to rotate aircraft in the hangar, use the mouse wheel to zoom, and toggle CRT mode from the aircraft card. Choose **Cockpit View** to open a fighter canopy or look around inside a bomber flight deck. The mission starts at 5,150 m with the player's B‑17G leading a B‑24J and a second B‑17G, escorted by a P‑51D and a Spitfire F Mk IX.
+Open [index.html](index.html) in your browser to play offline, or run the Python server to use the shared leaderboard. Drag to rotate aircraft in the hangar and use the mouse wheel to zoom. The arrow keys select aircraft, **C** opens the cockpit, **L** cycles liveries, and **H** returns to the hangar. The mission starts at 5,150 m with the player's B‑17G leading a B‑24J and a second B‑17G, escorted by a P‑51D and a Spitfire F Mk IX.
+
+Use **Livery** to compare the reference-based paint schemes with the original model finishes. The P‑47D includes three named schemes. [Paint references and generation prompts](assets/liveries/README.md)
 
 **When the sight turns red, press Space or tap the screen to fire.**
+
+From the hangar, press **Space**, click or tap the aircraft view, or use **Start Combat**. Drag the view to rotate the model. In the AI demo, **Space** or a click on the view returns you to the hangar.
 
 ### Rhythm gunnery
 
@@ -29,21 +33,21 @@ on each fixed simulation step:
     after two seconds, stop on release and start cooldown
 ```
 
-The single-window tutorial follows an approaching fighter. It shows an early miss, the one-second penalty, and a timed burst that downs the fighter before the mission starts. Press Enter, tap the view, or press a gamepad button to skip. The AI demo uses the same highlighted reticle in its largest view and explains each timing state on screen.
+The single-window tutorial follows an approaching fighter. It shows an early miss, the one-second penalty, and a timed burst that downs the fighter before the mission starts. Press Space or Enter, click or tap the view, or press a gamepad button to skip. The stage summary also accepts Space or a click to continue. The AI demo uses the same highlighted reticle in its largest view and explains each timing state on screen.
 
 The reticle's triangles slide toward twelve and six as the tracked enemy nears a shot at the B-17 or an ally. The estimate accounts for its aim, distance, closing speed, and gun cooldown. The main view holds a station that has a target in firing range. With no reachable target, it waits at least two seconds after the last station change before automatically prioritizing a reachable threat.
 
 At the waist stations, the gunner can look along the fuselage between the 20° traverse stop and the 58° transfer threshold. The lower stop limits depression to 13° to keep the barrel above the sill. The game checks barrel clearance before each shot. A round that clears the window can still hit the aircraft. The window cutouts run from **Z = +0.05 to +1.25 m on starboard** and **−1.15 to +0.05 m on port**. Both GLBs share the origin used by the asset pack. The cabin datum is **game Z = 3.80 m − GLB Z**, with +Z pointing toward the nose.
 
-The **PT/EN** button changes the language of the hangar, HUD, mission-end screen, and radio captions. The game opens in English and remembers your selection. **VOICE** toggles the English voice recordings. The embedded neural recordings pass through a 350–3,200 Hz radio filter with compression and saturation. Contact calls report aircraft type, direction, and altitude, plus a count for hostiles. Bearings alternate between clock positions, degrees relative to the nose, and terms such as port and starboard. The intercom still plays static and squelch clicks when speech is disabled or unavailable. The browser may require an interaction before playing audio in the automatic demo.
+The **PT/EN** button changes the language of the hangar, HUD, mission-end screen, and radio captions. The game opens in English and remembers your selection. **VOICE** toggles spoken enemy sightings and kills from the player or the focused demo gunner. The embedded English recordings pass through a 350–3,200 Hz radio filter with compression and saturation. Enemy contact calls report aircraft type, count, direction and altitude. Bearings alternate between clock positions, degrees relative to the nose, and terms such as port and starboard. Friendly contacts, losses and bomb releases use captions. The intercom still plays static and squelch clicks when speech is disabled or unavailable. The browser may require an interaction before playing audio in the automatic demo.
 
 The radar centers on the B‑17 with its nose at the top. The rings show horizontal distance out to 1 km. Each contact's stem rises or falls with its relative altitude. Near formation level, the vertical scale magnifies altitude differences about fourfold. The scale compresses larger differences to fit the display. Diamonds, chevrons, and wing silhouettes distinguish hostiles, friendly fighters, and friendly bombers.
 
 The cameras use a 50° vertical field of view by default, and the aircraft are modeled in meters. In play and in the demo, the focused station fills the largest view while the other five remain visible in smaller panels. Every station has independent zoom up to 3.5× when a visible contact is near its reticle and within 550 m. Zoom transitions take 300 ms. Fighters retain their aircraft paint. The virtual sight identifies the tracked target, and distant friendly bombers have blue silhouettes.
 
-Each station heats up while firing and cools independently, including during transfers. Sustained fire overheats a gun after about 5.3 seconds. It can fire again once the heat falls to 38%, roughly six seconds later. The game includes an English voice alert and falls back to an alarm tone when **VOICE** is off. Each panel shows its station's heat.
+Each station heats up while firing and cools independently, including during transfers. Sustained fire overheats a gun after about 5.3 seconds. It can fire again once the heat falls to 38%, roughly six seconds later. An alert tone and caption report the overheat. Each panel shows its station's heat.
 
-A gun can jam on any firing attempt, with a higher chance as it heats up. To clear a jam in the game, release the trigger at the affected station, transfer to another station, then return. A jam plays an embedded English voice alert and uses no ammunition. The gun continues to cool during the transfer, and the overheat lock still applies if it is hot when you return.
+A gun can jam on any firing attempt, with a higher chance as it heats up. To clear a jam in the game, release the trigger at the affected station, transfer to another station, then return. A jam triggers an alert tone and caption and uses no ammunition. The gun continues to cool during the transfer, and the overheat lock still applies if it is hot when you return.
 
 Each shot advances the belt one link into the Browning. Spent cases eject from the active gun, spin, and bounce off the cabin floor. A blocked or jammed gun leaves the belt and cases in place.
 
@@ -125,7 +129,7 @@ The game derives indicated airspeed from true airspeed and pitot-static pressure
 
 The pilot's manual describes gentle turns in normal flight and calls for gradual elevator inputs. The AAF training manual also notes the B‑17's slow response to changes in power and control input in formation. The game uses a gradual response, estimated limits of 12°/s in roll and 4°/s in pitch, and a nominal cruise trim of 1.5°. Formation climb uses the curve measured on B‑17G AAF 43‑37746 in June 1945 at 57,650 lb takeoff weight, normal power, and 138 mph calibrated airspeed. The test recorded 550 ft/min at 15,000 ft and 270 ft/min at 25,000 ft. [AN 01‑20EF‑1 manual, flight characteristics](https://www.militaryhistory.info/wp-content/uploads/2019/11/Pilots-Manual-for-Boeing-B-17-Flying-Fortress.pdf#page=35) · [AAF training manual, formation flying](https://hawesescapes.com/b-17-training-manual/) · [B‑17G AAF 43‑37746 flight test](https://www.wwiiaircraftperformance.org/B-17/B-17.html)
 
-The synthesized Fw 190 and Bf 109 engines have distinct sounds. Engine and gunfire pitch shift with the relative speed of the fighters and B‑17 along their line of sight. Stereo sound gets quieter and more muffled with distance.
+The synthesized Fw 190 and Bf 109 engines have distinct sounds, and the Me 262 has a turbine whine and exhaust noise. Engine and gunfire pitch shift with the relative speed of the fighters and B‑17 along their line of sight. Stereo sound gets quieter and more muffled with distance.
 
 The B‑17 pilot holds course while an attack is still distant. An imminent flank pass prompts a small formation turn. A head-on threat may prompt a heading change of up to 20° and a shallow descent. Both wingmen adjust speed and position through the turn, and the formation resumes course after the pass. Manual 50‑1 describes a small formation heading change against head-on attacks. The shallow descent echoes earlier accounts of descending turns against threats approaching from ahead. The leader's 18° bank and 4.3 m/s descent limits are gameplay choices. These passes occur outside the bomb run. [Manual 50‑1, `82g](https://upload.wikimedia.org/wikipedia/commons/1/15/NDL4009265_Manual_50-1%2C_lead_crew%2C_revised%2C_3_February_1945._Report_No._1-a%286%29%2C_USSBS_Index_Section_6.pdf#page=19) · [Haywood Hansell interview, 1943](https://www.8af.org/brigadier-general-hansell-august-1943.cfm) · [Official USAAF history, vol. II, ch. 8](https://ibiblio.net/hyperwar/AAF/II/AAF-II-8.html)
 
@@ -139,7 +143,9 @@ Between 5:16 and 5:21, the film shows a metal sight ring that moves with the Bro
 
 Each nonlethal hit from a gunner or escort earns 25 points, and each confirmed kill earns 100. Both are multiplied by the wave in which the enemy appeared. A killing shot earns the kill award. Losing a bomber wingman costs 200 points, and losing an escort fighter costs 100. The score can go negative. The HUD updates the total in flight, and the mission report itemizes hits, kills, and losses.
 
-Hit captions and kill calls follow the original shooter, including rounds that land after the player switches stations. Player kills can trigger “You got him!” Crew and escort kills use neutral radio calls.
+Hit captions and kill credit follow the original shooter, including rounds that land after the player switches stations. The player or focused demo gunner earns an extra **50 points × the target's spawn wave** for each additional fighter destroyed in the same burst or within **1.25 seconds** of their previous kill. The radio reports the final count and the mission summary itemizes the bonus.
+
+At the end of a campaign run, enter a name with your keyboard or use the on-screen keyboard. The server saves the score and final wave. **Top 10** displays the best result for each name, ordered by score, then final wave and earliest submission. The development server stores the results in SQLite and accepts the score reported by the game client.
 
 ## Campaign stages
 
@@ -147,11 +153,17 @@ Campaign waves can overlap after 20 seconds, and enemy rounds that hit the playe
 
 The [bombing references](docs/bombing.md) document the crew calls, the loads used by each bomber, and the wartime photos shown during release.
 
-After every tenth wave, the surviving bombers make a flyby and release their bombs. Each calls in with an aircraft name drawn from wartime records. The B-17 and B-24 names are drawn from the US Air Force museum and bomb group records. The demo returns to the hangar after this first bomb run. [B-17G Shoo Shoo Shoo Baby](https://www.nationalmuseum.af.mil/Upcoming/Photos/igphoto/2000554570/) · [447th Bomb Group roster](https://447bombgroup.org/aircraft/aclist_1.html) · [Nine-O-Nine](https://en.wikipedia.org/wiki/Nine-O-Nine) · [War Goddess](https://www.b24.net/2ndADA-Newsletters/1975-Mar.pdf#page=3) · [Ronnie](https://www.b24.net/2ndADA-Newsletters/2004-Spring.pdf#page=12)
+After every tenth wave, the surviving bombers make a flyby and release their bombs. Each release caption identifies the bomber by a name drawn from wartime records. The demo returns to the hangar after this first bomb run. [B-17G Shoo Shoo Shoo Baby](https://www.nationalmuseum.af.mil/Upcoming/Photos/igphoto/2000554570/) · [447th Bomb Group roster](https://447bombgroup.org/aircraft/aclist_1.html) · [Nine-O-Nine](https://en.wikipedia.org/wiki/Nine-O-Nine) · [War Goddess](https://www.b24.net/2ndADA-Newsletters/1975-Mar.pdf#page=3) · [Ronnie](https://www.b24.net/2ndADA-Newsletters/2004-Spring.pdf#page=12)
+
+The release camera moves to the painted side of the bomber. Its crew card shows the aircraft name, serial, unit and the matching nose-art photograph, recreation or lettering. The same art is painted onto the 3D model, along with tail markings. [Nose-art gallery and credits](assets/bombers/nose-art/README.md)
 
 The New Stage window shows the survival bonus and partial repair. Each surviving bomber, including yours, gives **200 points** and **10%** toward the repair rate. Each surviving escort gives **100 points** and **5%** toward the rate. The rate is capped at **50%** and applies to missing hull health. For example, two bombers and one escort earn **500 points** and repair **25% of the damage**, taking a hull at 44% to 58%.
 
 Stages keep the wave number and cumulative score, add one bomber and one escort to a fresh formation, and restart the same ten-wave pattern. Enemy group size is rounded from the original group size multiplied by the new allied formation size divided by five. Ammunition is replenished and turret damage carries over. Continue from the stage window or wait 12 seconds for the next wave.
+
+Fw 190s and Bf 109s form the two regular groups in every wave. From stage 2, the long-nosed Fw 190 D-9 replaces an A-8 group on selected waves. A single Me 262 reinforces one wave in stage 2, and a pair reinforces one wave in stage 3. Jet encounters grow to two waves per stage in stages 4–5, three in stages 6–7, and four from stage 8 onward, with up to five jets per encounter. The jets start farther out and make one fast pass before leaving. The progression is tuned for play. It reflects the Me 262's limited introduction as an interceptor in autumn 1944 and its use in larger formations in 1945. [RAF historical study](https://www.raf.mod.uk/what-we-do/centre-for-air-and-space-power-studies/aspr/apr-vol4-iss2-4-pdf/#page=8)
+
+The Me 410 Hornisse appears in one opening-stage encounter, reflecting its earlier daylight bomber-destroyer role. The Me 163 Komet starts from below the formation in selected later stages, makes one powered pass, and glides away. The P-47D Thunderbolt joins the escort in stage 2, and the P-38J Lightning joins from stage 3. Larger stages carry more of both, with the P-51D still making up much of the escort. This is a composite campaign with aircraft from different months of the bombing offensive. [RAF Museum on the Me 410](https://www.rafmuseum.org.uk/research/collections/messerschmitt-me-410a-1-u2/) · [Smithsonian on the Me 163](https://airandspace.si.edu/collection-objects/messerschmitt-me-163b-1a-komet/nasm_A19530072000) · [USAAF escort history](https://www.dafhistory.af.mil/Portals/16/documents/Studies/101-150/AFD-090529-044.pdf#page=196)
 
 ## Flight profiles
 
@@ -165,6 +177,7 @@ Speeds are true airspeed (TAS). Flight controllers use meters and seconds, inter
 | Spitfire F Mk IX | 180.2 m/s at 8,352 m | BF.274, Merlin 61, 3,393 kg without a drop tank. 3,000 RPM and +15.2 psi at that altitude. Climbed at 19.61 m/s at 3,840 m and 15.34 m/s at 7,681 m. Combat-power ceiling of 13,228 m. [A&AEE BF.274 test](https://wwiiaircraftperformance.com/org/spitcom/mk9/spitFmkIX_BF274.html) |
 | Fw 190 A‑8 | 178.9 m/s at 6,300 m | Standard fighter configuration (*Normaljäger*), 13 November 1943. Climbed at 13.4 m/s at sea level and 13.6 m/s at 900 m. The summary omits weight and power at the speed point. Estimated ceiling of 11,100 m. [Focke-Wulf performance curves](https://www.wwiiaircraftperformance.com/org/fw190/a8/fw190a8.html) |
 | Bf 109 G‑6 | 169.4 m/s at 6,420 m | W.Nr. 16476, DB 605 A, tropical configuration. Climbed at 2,600 RPM and 1.3 ata. Took off at 3,260 kg for the 11,130 m ceiling test. The report lists 3,360 kg in full operational configuration. [Messerschmitt report 109 10 L 43](https://wwiiaircraftperformance.com/org/me109/g/me109g-16476.html) · [RAF tactical trials](https://www.wwiiaircraftperformance.com/org/me109/g/me109g6-tactical.html) |
+| Me 262 A‑1a | 236 m/s at 7,000 m | Captured-aircraft test, rounded from 850 km/h. The game estimates sustained climb, acceleration, and handling limits. [Captured-aircraft test summary](https://electronicsandbooks.com/edt/manual/Publischer/G/German%20Miltary%20WW2/Messerschmitt%20Me%20262%20Walk%20Around%20c20081209%20%5B82%5D.pdf#page=64) · [Smithsonian Me 262 A‑1a](https://airandspace.si.edu/collection-objects/messerschmitt-me-262-a-1a-schwalbe-swallow/nasm_A19600328000) |
 
 Acceleration, braking, descent, stall, roll, bank limits, and intermediate points without published measurements are game estimates in [src/aircraft.js](src/aircraft.js). The B‑17G, B‑24J, and Bf 109 climb profiles include estimates. The bomber formation of three and dynamic escort coverage are mission adaptations. [National WWII Museum](https://www.nationalww2museum.org/war/articles/eighth-air-force-vs-luftwaffe) · [National Museum of the U.S. Air Force](https://www.nationalmuseum.af.mil/Visit/Museum-Exhibits/Fact-Sheets/Display/Article/1519676/fighter-escort-little-friends/)
 
@@ -178,11 +191,22 @@ Radio dialogue references include the [303rd Bomb Group](https://www.303rdbg.com
 
 ## Build and test
 
+```sh
+python3 build.py
+python3 server.py --port 8017
+```
+
+Open `http://127.0.0.1:8017/` to play with the leaderboard. The database defaults to `var/scores.sqlite3`. Use `--database` to select a different file for testing. With Playwright and Chromium installed, `python3 tests/leaderboard_browser.py` exercises the HTTP game with a temporary database.
+
+The soundtrack begins after the first interaction. **Music** controls the soundtrack independently of the radio. The hangar plays *The U.S. Air Force Blue*. Combat starts with *Royal Air Force March Past* and cycles to *The Liberty Bell* and Holst's *March* on new stages. [Music credits and source playback](assets/music/README.md)
+
 The [v7 asset pack](B17G_Asset_Pack_v7.zip) includes the original geometry, an offline model viewer, and its own English documentation and validation reports.
 
 The Mustang asset combines FlightGear's P‑51D‑25‑NA exterior and cockpit with the wingtips adapted from a free 3DLabPrint STL. The converted GLB, original STL, FlightGear model sources, attribution and regeneration steps are in [assets/mustang](assets/mustang/README.md).
 
-The Fw 190 A‑8, Bf 109 G‑6, and Spitfire Mk IX use converted FlightGear art in the hangar and in flight. The Bf 109 uses a G‑14 cockpit as an approximation of a late G‑6. The Bf 109 and Spitfire also use propeller blades converted from CC BY 4.0 STLs. [Fighter asset sources, credits, and regeneration steps](assets/fighters/README.md)
+The Fw 190 A‑8, Bf 109 G‑6, Spitfire Mk IX, and Me 262 A‑1a use converted FlightGear art in the hangar and in flight. The Bf 109 uses a G‑14 cockpit as an approximation of a late G‑6. The Bf 109 and Spitfire also use propeller blades converted from CC BY 4.0 STLs. [Fighter asset sources, credits, and regeneration steps](assets/fighters/README.md)
+
+The Dora, Komet, Hornisse, Thunderbolt and Lightning have dedicated exterior models and hangar cockpits. Their flight envelopes are gameplay approximations. [Aircraft sources and regeneration](assets/fighters/README.md)
 
 The B‑17G and B‑24J use FlightGear flight-deck and propeller geometry fitted to the existing v7 bomber airframes. [Bomber asset sources, credits, and regeneration steps](assets/bombers/README.md)
 
@@ -202,7 +226,7 @@ Build a standalone 3D air-combat game (`index.html`) with native WebGL, an HTML5
   - Use a 1940s vector-monitor aesthetic with green phosphor (`#3dff7f`), amber alerts (`#ff7b1c`), subtle scanlines, and a vignette.
   - **Per-fragment Phong shading, rim lighting, and procedural camouflage**
     - Use two directional lights and sky/ground hemisphere lighting, with metallic highlights and Fresnel edges.
-    - Use fragment shaders for Luftwaffe RLM 74/75 with yellow noses and wingtips, natural-metal P-51Ds with red noses, RAF Dark Green and Ocean Grey, and USAAF natural-metal or olive finishes. Include panel seams and a monochrome CRT toggle.
+    - Use fragment shaders for Luftwaffe RLM 74/75 with yellow noses and wingtips, natural-metal P-51Ds with red noses, RAF Dark Green and Ocean Grey, and USAAF natural-metal or olive finishes. Include panel seams.
   - **Crease-angle edge filtering**
     - Draw silhouettes and structural creases above 32° to keep diagonal mesh edges out of the linework.
 
@@ -248,5 +272,5 @@ Build a standalone 3D air-combat game (`index.html`) with native WebGL, an HTML5
 - **Gunfire and impacts**
   - Synthesize the Browning's low thump and sharp crack, the metallic window-frame lockout sound, and layered sounds for enemy losses.
   - Use varied period crew calls and an urgent delivery, with a band-pass filter, overdrive, static bursts, and squelch clicks. Keep radio effects audible when browser speech is unavailable or muted.
-  - On sighting enemy fighters or escorts, report the aircraft count and type, a clock bearing relative to the B‑17's nose, and relative altitude. Use the selected English or Brazilian Portuguese caption and an optional spoken call controlled by the voice button.
+  - On sighting enemy fighters, report the aircraft count and type, bearing relative to the B‑17's nose, and relative altitude. Use the selected English or Brazilian Portuguese caption and an optional spoken call controlled by the voice button.
 </details>

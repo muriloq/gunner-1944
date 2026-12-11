@@ -5,8 +5,11 @@ const AUTO_ZOOM = 3.5;
 const ZOOM_DURATION = .300;
 const ZOOM_ACQUIRE = Math.cos(radians(4));
 const ZOOM_RELEASE = Math.cos(radians(6));
-const CONTACT_NAMES = {BF109:'Bf 109',FW190:'Fw 190',P51D:'P-51D',SPITFIRE:'Spitfire',B17G:'B-17G',B24J:'B-24J'};
+const CONTACT_NAMES = {BF109:'Bf 109',FW190:'Fw 190',FW190D9:'Fw 190 D-9',ME262:'Me 262',
+  ME163:'Me 163',ME410:'Me 410',P51D:'P-51D',P47D:'P-47D',P38J:'P-38J',SPITFIRE:'Spitfire',B17G:'B-17G',B24J:'B-24J'};
 const STATION_PANEL_ORDER = [1,CHIN_POST,-1,DORSAL_POST,0,BALL_POST];
+const HANGAR_MODELS=Object.keys(AIRCRAFT_SPECS);
+const STAGE_MUSIC=['raf-march','liberty-bell','holst-march'];
 const CONTROLLER_STATION_BUTTONS = [0,1,2,3,5,4]; // A, B, X, Y, RB, LB
 const CONTROLLER_STATION_LABELS = ['A','B','X','Y','RB','LB'];
 const THREAT_TRIANGLE_ANGLES = [-.75,-.25,.25,.75];
@@ -44,7 +47,7 @@ const keepExternalPart = name => name!=='Exterior_fuselage' && name!=='Exterior_
   name!=='Exterior_tail_glass' && !name.startsWith('Exterior_tailplane_') && !/^ExteriorGun_(Chin|Tail)_/.test(name) &&
   !/^ExteriorGun_Waist_(port|starboard)_ammo_box$/.test(name) &&
   !exteriorSperryPart(name);
-const flightDeckEquipment = name => name==='Cockpit';
+const flightDeckEquipment = name => name==='Cockpit' || name==='Fortress_panel_plate';
 
 class Game {
   constructor() {
@@ -69,6 +72,7 @@ class Game {
     };
     this.spark=shape(this.renderer,[1,.58,.14,1],g=>g.beam([0,0,-.5],[0,0,.5],1),null,[.65,.24,.02]);
     this.bombPayload=this.renderer.model('BOMB_500');
+    this.bomberMarkings=new BomberMarkings(this.renderer);
     this.bombPhotos=Object.fromEntries(Object.entries(BOMB_RUN_PHOTOS).map(([key,data])=>{
       const image=new Image();
       image.src=`data:image/jpeg;base64,${data}`;
@@ -76,6 +80,7 @@ class Game {
     }));
     this.state='hangar';
     this.key='FW190';
+    this.hangarLiveries=new Map();
     this.orbit=[-.72,.29,1];
     this.cockpitOrbit=null;
     this.crt=false;
@@ -86,6 +91,7 @@ class Game {
     this.touchFire=false;
     this.touchTap=false;
     this.drag=null;
+    this.hangarDragged=false;
     this.idle=0;
     this.accumulator=0;
     this.time=0;
@@ -95,16 +101,19 @@ class Game {
       const saved=localStorage.getItem('b17-gunner-language');
       if (saved==='pt-BR') this.language=saved;
     } catch { /* The standalone file can run without storage. */ }
+    this.leaderboard=new Leaderboard(()=>this.language);
     this.setup();
     this.applyLanguage();
+    this.sound.setMusic('usaf-blue');
   }
 
   setup() {
+    $('music-preview').hidden=!this.leaderboard.hosted;
     for (const spec of Object.values(AIRCRAFT_SPECS)) {
       const button=document.createElement('button');
       button.className='tab-btn';
       button.dataset.aircraft=spec.key;
-      button.textContent=spec.key==='SPITFIRE'?'SPITFIRE IX':spec.key;
+      button.textContent=spec.key==='SPITFIRE'?'SPITFIRE IX':CONTACT_NAMES[spec.key];
       button.addEventListener('click',()=>this.select(spec.key));
       $('hangar-tabs').append(button);
     }
@@ -112,11 +121,19 @@ class Game {
     $('btn-demo').onclick=()=>this.start(true,true);
     $('btn-go-retry').onclick=()=>this.start(false,true);
     $('btn-stage-continue').onclick=()=>this.continueStage();
+    $('stage-screen').onclick=e=>{
+      if (!e.target.closest('button')) this.continueStage();
+    };
     $('btn-go-hangar').onclick=()=>this.hangar();
     $('btn-cockpit-view').onclick=()=>{
       const {cockpit}=this.renderer.model(this.key);
       if (!cockpit) return;
       this.cockpitOrbit=this.cockpitOrbit ? null : [...(cockpit.orbit ?? [2.85,1.13,.95])];
+      this.updateAircraftCard();
+    };
+    $('btn-livery').onclick=()=>{
+      const index=this.hangarLiveries.get(this.key) ?? 0;
+      this.hangarLiveries.set(this.key,(index+1)%(aircraftLiveryOptions(this.key).length+1));
       this.updateAircraftCard();
     };
     $('language-control').onclick=()=>{
@@ -126,12 +143,6 @@ class Game {
       } catch { /* Keep the language selected for this session. */ }
       this.applyLanguage();
     };
-    $('btn-toggle-camo').onclick=()=>{
-      this.crt=!this.crt;
-      $('game-wrap').classList.toggle('crt',this.crt);
-      this.updateInterfaceToggles();
-      $('btn-toggle-camo').setAttribute('aria-pressed',this.crt);
-    };
     $('voice-control').onclick=()=>{
       this.sound.init();
       this.voice=!this.voice;
@@ -139,14 +150,25 @@ class Game {
       $('voice-control').setAttribute('aria-pressed',this.voice);
       this.updateInterfaceToggles();
     };
+    $('music-control').onclick=()=>{
+      this.sound.setMusicEnabled(!this.sound.musicEnabled);
+      this.updateInterfaceToggles();
+    };
 
     const activity=()=>{this.idle=0;};
     for (const event of ['pointerdown','pointermove','wheel','keydown']) window.addEventListener(event,activity,{passive:true});
+    for (const event of ['click','keydown']) window.addEventListener(event,e=>{
+      if (e.isTrusted && !$('music-control').contains(e.target)) this.sound.resumeMusic();
+    });
     document.addEventListener('visibilitychange',()=>{
       this.last=null;
       this.accumulator=0;
       this.release();
-      if (document.visibilityState!=='visible') this.sound.stopFighterEngines();
+      if (document.visibilityState==='visible') this.sound.resumeMusic();
+      else {
+        this.sound.pauseMusic();
+        this.sound.stopFighterEngines();
+      }
     });
     window.addEventListener('blur',()=>this.release());
     window.addEventListener('gamepaddisconnected',e=>{
@@ -161,20 +183,50 @@ class Game {
     });
 
     window.addEventListener('keydown',e=>{
-      if (!e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey &&
-          ((e.code==='KeyA' && (this.state==='hangar' || this.state==='over')) ||
+      if (this.leaderboard.isOpen || e.isComposing || e.ctrlKey || e.altKey || e.metaKey ||
+          e.target?.matches?.('input, textarea, select, [contenteditable=true]')) return;
+      if (e.code==='Space' && e.repeat) {
+        e.preventDefault();
+        return;
+      }
+      if (e.code==='Space' && (this.state==='hangar' || this.state==='demo')) {
+        e.preventDefault();
+        if (this.state==='demo') this.hangar();
+        else this.start(false,true);
+        return;
+      }
+      if (this.state==='hangar') {
+        const step={ArrowLeft:-1,ArrowUp:-1,ArrowRight:1,ArrowDown:1}[e.code];
+        if (step) {
+          const length=HANGAR_MODELS.length;
+          e.preventDefault();
+          this.select(HANGAR_MODELS[(HANGAR_MODELS.indexOf(this.key)+step+length)%length]);
+          return;
+        }
+        const button=e.code==='KeyC'?'btn-cockpit-view':e.code==='KeyL'?'btn-livery':null;
+        if (button && !e.repeat && !$(button).hidden) {
+          e.preventDefault();
+          $(button).click();
+          return;
+        }
+      }
+      if (!e.repeat && ((e.code==='KeyA' && (this.state==='hangar' || this.state==='over')) ||
           (e.code==='KeyM' && this.state==='hangar'))) {
         e.preventDefault();
         this.start(true,true);
         return;
       }
-      if (e.code==='KeyH' && !e.repeat && this.state!=='hangar') this.hangar();
-      if (this.state==='stage' && !e.repeat && e.code==='Enter') {
+      if (e.code==='KeyH' && !e.repeat && this.state!=='hangar') {
+        e.preventDefault();
+        this.hangar();
+        return;
+      }
+      if (this.state==='stage' && !e.repeat && ['Enter','Space'].includes(e.code)) {
         e.preventDefault();
         this.continueStage();
         return;
       }
-      if (this.state==='tutorial' && !e.repeat && ['Enter','Escape'].includes(e.code)) {
+      if (this.state==='tutorial' && !e.repeat && ['Enter','Escape','Space'].includes(e.code)) {
         e.preventDefault();
         this.finishTutorial();
         return;
@@ -194,13 +246,15 @@ class Game {
     });
     window.addEventListener('keyup',e=>this.keys.delete(e.code));
 
+    this.canvas.addEventListener('click',()=>{
+      if (this.leaderboard.isOpen) return;
+      if (this.state==='tutorial') this.finishTutorial();
+      else if (this.state==='demo') this.hangar();
+      else if (this.state==='hangar' && !this.hangarDragged) this.start(false,true);
+    });
     this.canvas.addEventListener('pointerdown',e=>{
       this.sound.init();
       if (e.button!==0) return;
-      if (this.state==='tutorial') {
-        this.finishTutorial();
-        return;
-      }
       if (this.state==='play' && e.pointerType==='touch' && this.mission.rhythm && !this.mission.stageReport) {
         if (this.touchPointer!=null) return;
         this.touchPointer=e.pointerId;
@@ -217,7 +271,8 @@ class Game {
         }
       }
       if (this.state==='hangar' || (this.state==='play' && e.pointerType==='touch')) {
-        this.drag={id:e.pointerId,x:e.clientX,y:e.clientY};
+        this.hangarDragged=false;
+        this.drag={id:e.pointerId,x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY};
         this.canvas.setPointerCapture(e.pointerId);
       } else if (this.state==='play') {
         this.mouseFire=true;
@@ -229,6 +284,7 @@ class Game {
         const dx=e.clientX-this.drag.x, dy=e.clientY-this.drag.y;
         Object.assign(this.drag,{x:e.clientX,y:e.clientY});
         if (this.state==='hangar') {
+          this.hangarDragged ||= Math.hypot(e.clientX-this.drag.startX,e.clientY-this.drag.startY)>5;
           const orbit=this.cockpitOrbit ?? this.orbit;
           orbit[0]-=dx*.009;
           orbit[1]=clamp(orbit[1]+dy*.008,-1.25,1.25);
@@ -252,7 +308,13 @@ class Game {
       }
     });
     for (const event of ['pointerup','pointercancel']) window.addEventListener(event,e=>{
-      if (this.drag && this.drag.id===e.pointerId) this.drag=null;
+      if (this.drag && this.drag.id===e.pointerId) {
+        if (this.state==='hangar') {
+          this.hangarDragged ||= event==='pointercancel' ||
+            Math.hypot(e.clientX-this.drag.startX,e.clientY-this.drag.startY)>5;
+        }
+        this.drag=null;
+      }
       if (this.touchPointer===e.pointerId) {
         this.touchPointer=null;
         this.touchFire=false;
@@ -281,10 +343,11 @@ class Game {
   get labels() { return UI[this.language]; }
 
   updateInterfaceToggles() {
-    const {voice,on,off}=this.labels;
+    const {voice,music,on,off}=this.labels;
     $('voice-control').textContent=`${voice}: ${this.voice?on:off}`;
     $('voice-control').title=this.labels.voiceTitle;
-    $('btn-toggle-camo').textContent=`CRT: ${this.crt?on:off}`;
+    $('music-control').textContent=`${music}: ${this.sound.musicEnabled?on:off}`;
+    $('music-control').setAttribute('aria-pressed',this.sound.musicEnabled);
   }
 
   applyLanguage() {
@@ -296,6 +359,7 @@ class Game {
     toggle.setAttribute('aria-label',english?'Ler interface em português':'Read interface in English');
     this.updateInterfaceToggles();
     this.updateAircraftCard();
+    this.leaderboard.render();
     if (this.state==='over') this.updateSummary();
     if (this.state==='stage') this.updateStageReport();
   }
@@ -306,12 +370,22 @@ class Game {
     this.updateAircraftCard();
   }
 
+  hangarLivery() {
+    return aircraftLiveryOptions(this.key)[this.hangarLiveries.get(this.key) ?? 0];
+  }
+
   updateAircraftCard() {
     const key=this.key, labels=this.labels;
     const spec=AIRCRAFT_SPECS[key], profile=FLIGHT[key], model=this.renderer.model(key);
     const cockpit=$('btn-cockpit-view');
     cockpit.hidden=!model.cockpit;
     cockpit.setAttribute('aria-pressed',Boolean(this.cockpitOrbit));
+    const liveryButton=$('btn-livery');
+    liveryButton.hidden=!aircraftLiveryOptions(key).length;
+    const selected=this.hangarLivery();
+    const livery=P47_LIVERIES[selected] ?? AIRFRAME_LIVERIES[selected];
+    const liveryName=(this.language==='pt-BR'?livery?.namePt:undefined) ?? livery?.name;
+    liveryButton.textContent=`${labels.livery} · ${liveryName ?? labels.originalLivery}`;
     const [role,description,reference]=this.language==='pt-BR'?PORTUGUESE_AIRCRAFT[key]:[spec.role,spec.description,profile.reference];
     document.querySelectorAll('.tab-btn').forEach(b=>{
       b.classList.toggle('active',b.dataset.aircraft===key);
@@ -351,6 +425,8 @@ class Game {
     this.releaseFireAfterJump=false;
     this.stationZoom=Object.fromEntries(STATION_PANEL_ORDER.map(side=>[side,{level:1,move:null,target:null}]));
     this.state=demo?'demo':gesture?'tutorial':'play';
+    this.leaderboard.prepare(null);
+    this.sound.setMusic(STAGE_MUSIC[0]);
     if (this.state==='tutorial') this.mission=new GunneryTutorial(this.cabin,this.sound);
     else {
       const rules=demo?DEMO_RULES:CAMPAIGN_RULES;
@@ -373,9 +449,11 @@ class Game {
 
   hangar() {
     this.state='hangar'; this.idle=0;
+    this.hangarDragged=false;
     this.release();
     this.sound.endRadio();
     this.sound.stopFighterEngines();
+    this.sound.setMusic('usaf-blue');
     if (document.pointerLockElement) document.exitPointerLock();
     $('title-screen').style.display='flex';
     $('gameover-screen').style.display='none';
@@ -384,9 +462,12 @@ class Game {
   }
 
   finish() {
+    this.leaderboard.prepare(this.state==='play'?{score:this.mission.score,wave:this.mission.wave}:null);
     this.state='over';
+    this.mission.closeCombatRadio();
     this.release();
     this.sound.stopFighterEngines();
+    this.sound.setMusic(null);
     if (document.pointerLockElement) document.exitPointerLock();
     $('touch-bar').classList.remove('active');
     $('gameover-screen').style.display='flex';
@@ -400,6 +481,7 @@ class Game {
       `${l.gunnerKills} ${m.kills} · ${l.escort} ${m.escortKills}`,
       `${l.losses} · ${l.wing} ${m.wingLosses} · ${l.escort} ${m.escortLosses}`,
       `${l.kills} +${m.killPoints} · ${l.hits} +${m.hitPoints}`,
+      ...(m.multikillPoints?[`${l.multikillBonus} +${m.multikillPoints}`]:[]),
       `${l.penalties} −${m.lossPoints}`,
       ...(m.stageBonus?[`${l.stageScoreLabel} +${m.stageBonus}`]:[]),
       `${l.score} ${m.score}`
@@ -438,6 +520,7 @@ class Game {
     if (this.state!=='stage' || !this.mission.startNextStage()) return;
     this.releaseFireAfterJump=this.firingInput();
     this.state=this.stageMode;
+    this.sound.setMusic(STAGE_MUSIC[(this.mission.stage-1)%STAGE_MUSIC.length]);
     this.accumulator=0;
     $('stage-screen').style.display='none';
     $('touch-bar').classList.toggle('active',this.state==='play');
@@ -483,6 +566,7 @@ class Game {
     const closest=pressed(10), most=pressed(11);
     this.padButtons=buttons;
     this.padFire=Boolean(buttons[6]||buttons[7]);
+    if (this.leaderboard.isOpen) return;
     if (anyPressed && this.state==='stage') {
       this.continueStage();
       return;
@@ -561,7 +645,7 @@ class Game {
     this.pollGamepad(Math.min(dt,.13));
     if (this.state==='stage' && this.time>=this.stageAdvanceAt) this.continueStage();
     if (this.state==='hangar') {
-      this.idle+=dt;
+      this.idle=this.leaderboard.isOpen?0:this.idle+dt;
       if (this.idle>=20) this.start(true);
       if (!this.drag) this.orbit[0]+=Math.min(dt,.10)*.13;
     }
@@ -601,17 +685,21 @@ class Game {
     const center=V.scale(formation.reduce(V.add),1/formation.length);
     const span=Math.max(25,...formation.map(point=>V.length(V.sub(point,center))));
     const wideEye=V.add(center,V.scale(V.unit([-1,.58,.8]),80+span*(w<h?4.0:2.35)));
-    const close=release?formation[report.bombers.indexOf(release.bomber)]:null;
+    const close=release?modelMatrix(release.bomber,formation[report.bombers.indexOf(release.bomber)]):null;
     const follow=release?smooth(clamp((m.time-release.startedAt)/.35,0,1)):0;
-    const eye=close?V.mix(wideEye,V.add(close,[-19,-5,-13]),follow):wideEye;
-    const look=close?V.mix(center,V.add(close,[0,-4,0]),follow):center;
+    const paintedSide=release?BOMBER_MARKINGS[release.bomber.callsign[0]].side ?? -1:-1;
+    const closeOffset=w<h?[paintedSide*51,-6,22]:[paintedSide*25,-3,12];
+    const eye=close?V.mix(wideEye,transform(close,closeOffset),follow):wideEye;
+    const look=close?V.mix(center,transform(close,[0,-3,0]),follow):center;
     r.begin(eye,V.unit(V.sub(look,eye)),UP,this.crt,this.time,false,null,false,V.add(origin,eye));
     for (const [i,plane] of report.bombers.entries()) {
       const pose=modelMatrix(plane,formation[i]);
       const filter=plane.key==='B17G'?keepExternalPart:undefined;
+      const paint=bomberPaint(plane.key,plane.callsign[0]);
       r.queueModel(r.model(plane.key),multiply(pose,AIRCRAFT_ROOT),this.time*5.35,
-        {paint:AIRCRAFT_SPECS[plane.key].camoId,filter});
-      if (plane.key==='B17G') this.cabin.drawExternalTurrets(pose);
+        {paint,filter,livery:plane.key});
+      if (plane.key==='B17G') this.cabin.drawExternalTurrets(pose,paint,plane.key);
+      this.bomberMarkings.draw(plane.key,plane.callsign[0],multiply(pose,AIRCRAFT_ROOT));
     }
     for (const bomb of m.bombs) {
       const pitch=Math.atan2(bomb.velocity[1],Math.hypot(bomb.velocity[0],bomb.velocity[2]));
@@ -631,8 +719,9 @@ class Game {
     ctx.textAlign='left';
     ctx.font='bold 17px system-ui';
     ctx.fillStyle='#d9ffe8';
-    ctx.fillText(l.stageAccomplished(report.wave),12,23,Math.max(1,w-$('interface-controls').offsetWidth-28));
-    ctx.fillText(l.stageBombing(report.index,report.bombers.length),12,45,w-24);
+    const titleWidth=Math.max(1,w-$('interface-controls').offsetWidth-28);
+    ctx.fillText(l.stageAccomplished(report.wave),12,23,titleWidth);
+    ctx.fillText(l.stageBombing(report.index,report.bombers.length),12,45,titleWidth);
     if (release) {
       ctx.textAlign='center';
       ctx.font='bold 19px system-ui';
@@ -642,10 +731,11 @@ class Game {
       ctx.fillText(caption,w/2,h-39,w-20);
       ctx.font='600 13px system-ui';
       ctx.fillText(l.bombRelease(release.count,load),w/2,h-16,w-20);
+      this.bomberMarkings.drawCard(ctx,release.bomber,w,l);
       const photo=this.bombPhotos[release.bomber.key];
       if (photo.complete && photo.naturalWidth) {
-        const photoWidth=Math.min(w*.37,224), photoHeight=photoWidth*photo.naturalHeight/photo.naturalWidth;
-        const x=w-photoWidth-10, y=61;
+        const photoWidth=Math.min(w*.29,190), photoHeight=photoWidth*photo.naturalHeight/photo.naturalWidth;
+        const x=10, y=h-photoHeight-91;
         ctx.fillStyle='#091612ed';
         ctx.fillRect(x-2,y-2,photoWidth+4,photoHeight+22);
         ctx.drawImage(photo,x,y,photoWidth,photoHeight);
@@ -763,14 +853,16 @@ class Game {
         fov:radians(clamp((portrait?93:74)*zoom,41,105))}:null;
       r.begin(eye,forward,UP,this.crt,this.time,true,viewport);
       const fortress=this.key==='B17G';
-      const filter=fortress?(inside?name=>name!=='Exterior_cockpit' && keepExternalPart(name):keepExternalPart):
-        inside?(name,material)=>name!=='Exterior_fuselage' || !material.glass:undefined;
-      r.queueModel(asset,AIRCRAFT_ROOT,this.time*5.35,
-        {paint:AIRCRAFT_SPECS[this.key].camoId,filter,canopyOpen:inspect});
+      const marking=fortress?'nine':this.key==='B24J'?'war':null;
+      const paint=bomberPaint(this.key,marking);
+      const filter=fortress?(inside?name=>name!=='Exterior_cockpit' && keepExternalPart(name):keepExternalPart):undefined;
+      const livery=this.hangarLivery();
+      r.queueModel(asset,AIRCRAFT_ROOT,this.time*5.35,{paint,filter,canopyOpen:inspect,livery});
       if (asset.flightDeck) {
         r.queueModel(asset.flightDeck,AIRCRAFT_ROOT,null,{filter:inside?name=>name!=='Bomber_propeller':flightDeckEquipment});
       }
-      if (fortress) this.cabin.drawExternalTurrets(identity());
+      if (fortress) this.cabin.drawExternalTurrets(identity(),paint,livery);
+      this.bomberMarkings.draw(this.key,marking,AIRCRAFT_ROOT);
       r.draw(inspect);
       this.ctx.clearRect(0,0,this.hud.width,this.hud.height);
       return;
@@ -799,13 +891,16 @@ class Game {
       const airframe=modelMatrix(a,position);
       const matrix=multiply(airframe,AIRCRAFT_ROOT);
       const asset=r.model(a.key);
+      const paint=bomberPaint(a.key,a.callsign?.[0]);
+      const livery=a.livery ?? a.key;
       r.queueModel(asset,matrix,this.time*5.35,
-        {paint:AIRCRAFT_SPECS[a.key].camoId,filter:a.key==='B17G'?keepExternalPart:
+        {paint,livery,filter:a.key==='B17G'?keepExternalPart:
           asset.cockpit && V.length(position)>45?name=>name!=='Cockpit':undefined});
       if (asset.flightDeck && V.length(position)<45) {
         r.queueModel(asset.flightDeck,matrix,null,{filter:flightDeckEquipment});
       }
-      if (a.key==='B17G') this.cabin.drawExternalTurrets(airframe);
+      if (a.key==='B17G') this.cabin.drawExternalTurrets(airframe,paint,livery);
+      if (a.callsign && V.length(position)<420) this.bomberMarkings.draw(a.key,a.callsign[0],matrix);
     }
     r.contactMark=0;
     this.cabin.draw(root,m.guns,this.time*5.35);
@@ -904,7 +999,9 @@ class Game {
       ctx.fillStyle='#ffd097';
       ctx.textAlign='center';
       ctx.font='bold 11px monospace';
-      ctx.fillText(this.language==='en'?m.call.en:m.call.pt,w/2,h-(touch?58:0)-5,w-18);
+      const caption=this.language==='en'?m.call.en:m.call.pt;
+      const bonus=m.call.bonus?`  ·  +${m.call.bonus}`:'';
+      ctx.fillText(caption+bonus,w/2,h-(touch?58:0)-5,w-18);
       ctx.textAlign='left';
     }
   }

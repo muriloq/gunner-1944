@@ -1,0 +1,115 @@
+class Leaderboard {
+  constructor(language) {
+    this.language=language;
+    this.hosted=['http:','https:'].includes(location.protocol);
+    this.dialog=$('score-board');
+    this.form=$('score-form');
+    this.name=$('player-name');
+    this.keyboard=$('score-keyboard');
+    this.rows=[];
+    this.dialogStatus='';
+    this.saveStatus='';
+    this.result=null;
+
+    for (const button of document.querySelectorAll('[data-score-board]')) button.onclick=()=>this.open();
+    this.form.onsubmit=event=>{ event.preventDefault(); this.save(); };
+    $('score-keyboard-toggle').onclick=()=>this.showKeyboard(this.keyboard.hidden);
+    for (const value of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -⌫') {
+      const button=document.createElement('button');
+      button.className='action-small';
+      button.type='button';
+      button.textContent=value===' '?'␣':value;
+      button.onclick=()=>this.enterKey(value);
+      if (value===' ') button.dataset.scoreLabel='keyboardSpace';
+      if (value==='⌫') button.dataset.scoreLabel='keyboardDelete';
+      this.keyboard.append(button);
+    }
+  }
+
+  get isOpen() { return this.dialog.open; }
+
+  showKeyboard(show) {
+    this.keyboard.hidden=!show;
+    $('score-keyboard-toggle').setAttribute('aria-expanded',String(show));
+  }
+
+  enterKey(value) {
+    const input=this.name;
+    if (value==='⌫') {
+      const last=[...input.value].at(-1);
+      if (last) input.value=input.value.slice(0,-last.length);
+    } else if (input.value.length+value.length<=input.maxLength) input.value+=value;
+  }
+
+  prepare(result) {
+    this.result=result;
+    this.form.hidden=!result;
+    this.saveStatus=this.hosted?'':'scoreOffline';
+    this.name.disabled=$('score-submit').disabled=$('score-keyboard-toggle').disabled=!this.hosted;
+    this.showKeyboard(false);
+    this.render();
+  }
+
+  async request(options) {
+    const response=await fetch('./api/scores',options);
+    if (!response.ok) throw new Error('Score request failed');
+    const {scores}=await response.json();
+    if (!Array.isArray(scores)) throw new Error('Invalid leaderboard');
+    return scores;
+  }
+
+  async open() {
+    if (this.isOpen) return;
+    this.dialog.showModal();
+    this.dialogStatus=this.hosted?'scoreLoading':'scoreOffline';
+    this.render();
+    if (!this.hosted) return;
+    try {
+      this.rows=await this.request();
+      this.dialogStatus=this.rows.length?'':'scoreEmpty';
+    } catch {
+      this.dialogStatus='scoreError';
+    }
+    this.render();
+  }
+
+  async save() {
+    const result=this.result, name=this.name.value.trim();
+    if (!this.hosted || !result || $('score-submit').disabled) return;
+    if (!name) {
+      this.name.value='';
+      this.name.reportValidity();
+      return;
+    }
+    $('score-submit').disabled=true;
+    this.saveStatus='scoreSaving';
+    this.render();
+    try {
+      this.rows=await this.request({method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({...result,name})});
+      this.dialogStatus='';
+      if (this.result===result) this.saveStatus='scoreSaved';
+    } catch {
+      if (this.result===result) {
+        this.saveStatus='scoreError';
+        $('score-submit').disabled=false;
+      }
+    }
+    this.render();
+  }
+
+  render() {
+    const language=this.language(), labels=UI[language], format=new Intl.NumberFormat(language);
+    const rows=this.rows.map(({name,score,wave},index)=>{
+      const row=document.createElement('tr');
+      for (const value of [index+1,name,format.format(score),format.format(wave)]) row.insertCell().textContent=value;
+      return row;
+    });
+    $('score-rows').replaceChildren(...rows);
+    $('score-board-status').textContent=labels[this.dialogStatus] ?? '';
+    $('score-save-status').textContent=labels[this.saveStatus] ?? '';
+    for (const button of this.keyboard.querySelectorAll('[data-score-label]')) {
+      button.setAttribute('aria-label',labels[button.dataset.scoreLabel]);
+    }
+  }
+}

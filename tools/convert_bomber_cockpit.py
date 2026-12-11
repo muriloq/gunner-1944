@@ -8,6 +8,8 @@ import zipfile
 
 from convert_mustang import Model, instances, mounted, read_ac, triangles
 from convert_liberator import Airframe, crew_fittings, remove_slivers, surface_maps
+from fortress_instruments import fortress_instruments
+from liberator_instruments import liberator_instruments
 from build import axis_planes, keep_volume, unit
 
 
@@ -16,16 +18,16 @@ BOMBERS = {
         aircraft='B-17', offset=(0,.19,.08), width=.90,
         span=(-8.88,-6.23), glass='intverriere',
         walls=('interieur','interieur2','inttour','structure','planchet'),
-        eye=(0,.94,-6.54), orbit=(0,-.18,1),
+        eye=(0,.94,-6.54), orbit=(0,-.18,.84), replacement_panel=True, replace_plate=True,
         aft=(-6.27,-5.68,1.08,1.15,-.15),
         extras=('Panel/Instruments/yokes/all-yokes.xml',),
         propeller=('b17.ac',(-8.420,-.585,3.021)),
     ),
     'b24j': dict(
         aircraft='B-24-Liberator', offset=(0,.56,-.58), width=.94,
-        span=(-7.32,-5.46), wall_start=-8.54, glass='intvitres',
-        walls=('interieur','inttour','inttourvitres','planchet.001'),
-        eye=(0,.65,-5.67), orbit=(0,-.23,1),
+        span=(-7.32,-5.46), wall_start=-8.54, wall_ceiling=.78,
+        walls=('interieur','inttour','planchet.001'),
+        eye=(0,.65,-5.67), orbit=(0,-.29,.88), replacement_panel=True,
         aft=(-6.07,-5.12,1.11,1.43,-.18),
         extras=(),
         propeller=('b24.ac',(-5.783,.095,3.432)),
@@ -83,9 +85,13 @@ def convert(root, spec):
     model = Model(None)
     interior = root/'Models/Interior'
     low, high = spec['span']
-    flight_deck = axis_planes([(2,low,1),(2,high,-1)])
-    walls = axis_planes([(2,spec.get('wall_start',low),1),(2,high,-1)])
     sx, sy, sz = spec['offset']
+    flight_deck = axis_planes([(2,low,1),(2,high,-1)])
+    wall_limits = [(2,spec.get('wall_start',low),1),(2,high,-1)]
+    if 'wall_ceiling' in spec:
+        # The B-24 exterior supplies the upper shell, mullions and glass.
+        wall_limits.append((1,spec['wall_ceiling']-sy,-1))
+    walls = axis_planes(wall_limits)
 
     def fitted(x,y,z):
         return (x*spec['width']+sx,y+sy,z+sz)
@@ -94,12 +100,18 @@ def convert(root, spec):
         if path.name=='nozeseat.ac':
             return
         model.sources.add(path)
+        if (spec.get('replacement_panel') and path.is_relative_to(interior/'Panel'/'Instruments')
+                and 'yokes' not in path.parts):
+            return
         for name, texture, points, surfaces, crease in read_ac(path):
-            glass = shell and name==spec['glass']
+            glass = shell and name==spec.get('glass')
             if shell and not glass and name not in spec['walls']:
                 continue
             group = 'Flight_deck_glass' if glass else 'Flight_deck_shell' if shell else 'Cockpit'
-            if not glass and texture and texture.is_file():
+            bare_panel=spec.get('replacement_panel') and path.name=='panel.ac' and name=='panel'
+            if bare_panel and spec.get('replace_plate'):
+                continue
+            if not glass and not bare_panel and texture and texture.is_file():
                 model.sources.add(texture)
             else:
                 texture = None
@@ -115,6 +127,9 @@ def convert(root, spec):
                     # Instrument lens covers are clear in the original material.
                     color = (.58,.66,.70,.065)
                     material = 'lens'
+                elif bare_panel:
+                    color = (.14,.17,.155,1)
+                    material = 'flight_deck'
                 else:
                     color = tuple(round(v,3) for v in color[:3])+(1,)
                     material = 'flight_deck'
@@ -151,11 +166,18 @@ def main():
     root = args.flightgear.resolve()
     model, extras = convert(root,BOMBERS[args.bomber])
     with TemporaryDirectory() as directory:
-        tiles,normals = surface_maps(Path(directory),('cockpit_paint','paint','fabric','rubber','gunmetal'))
+        finishes=('cockpit_paint','paint','fabric','rubber','gunmetal')
+        if args.bomber=='b17g':
+            finishes+=('instrument_panel',)
+        tiles,normals = surface_maps(Path(directory),finishes)
         for key,vertices in aft_compartment(tiles,BOMBERS[args.bomber]['aft']).items():
             model.groups.setdefault(key,[]).extend(vertices)
         if args.bomber=='b24j':
             for key,vertices in crew_fittings(tiles).items():
+                model.groups.setdefault(key,[]).extend(vertices)
+            model.groups.update(liberator_instruments(Path(directory)))
+        else:
+            for key,vertices in fortress_instruments(Path(directory),tiles).items():
                 model.groups.setdefault(key,[]).extend(vertices)
         remove_slivers(model)
         args.output.write_bytes(model.glb(extras,normal_maps=normals))

@@ -1289,18 +1289,19 @@ class WaistCabin {
     this.renderer.queue(this.tailShieldRim,shield);
   }
 
-  drawExternalTurrets(root) {
+  drawExternalTurrets(root,paint=5,livery=null) {
     const cabinRoot=multiply(root,trs({translation:[0,0,-V7_CABIN.waistOrigin]}));
     const native=multiply(root,AIRCRAFT_ROOT);
-    this.renderer.queue(this.outerFuselage,native,5);
+    const coat=livery && this.renderer.surfaceLivery(livery,paint);
+    this.renderer.queue(this.outerFuselage,native,paint,undefined,undefined,coat);
     this.renderer.queue(this.ballCollar,native);
     this.renderer.queue(this.dorsalCollar,native);
-    this.renderer.queue(this.tailFin,native,5);
-    this.renderer.queue(this.tailplanes,native,5);
+    this.renderer.queue(this.tailFin,native,paint,undefined,undefined,coat);
+    this.renderer.queue(this.tailplanes,native,paint,undefined,undefined,coat);
     this.drawChinHousing(cabinRoot,0);
     this.renderer.queue(this.cheyenneGlazing,cabinRoot);
     this.renderer.queue(this.tailFrame,cabinRoot);
-    this.renderer.queue(this.tailFairing,cabinRoot,5);
+    this.renderer.queue(this.tailFairing,cabinRoot,paint,undefined,undefined,coat);
     this.renderer.queue(this.tailBacking,cabinRoot);
     this.drawTailShield(cabinRoot,0);
     const tailSight=multiply(cabinRoot,this.tailSightPose(this.tail.map(station=>this.gun(station,0,0).mount)));

@@ -2,7 +2,7 @@
 
 ## Crew calls
 
-“Bombs away!” is documented for both bombers. B‑17 bombardier James Haas recalled saying it after the last bomb in a train. The Taylor crew of the 450th Bomb Group recalled hearing their B‑24 bombardier make the same call. These accounts describe crew communication. The game adds the aircraft's historical name to help identify the speaker and plays the call after the last bomb leaves the aircraft. [Haas interview](https://wp.398th.org/History/Veterans/Voices/Transcriptions/Interview_Haas_Jim.html) · [450th Bomb Group crew account](https://www.450thbg.com/real/crews/taylor.shtml)
+“Bombs away!” is documented for both bombers. B‑17 bombardier James Haas recalled saying it after the last bomb in a train. The Taylor crew of the 450th Bomb Group recalled hearing their B‑24 bombardier make the same call. These accounts describe crew communication. The game shows the call and the aircraft's historical name in a caption after the last bomb leaves the aircraft. [Haas interview](https://wp.398th.org/History/Veterans/Voices/Transcriptions/Interview_Haas_Jim.html) · [450th Bomb Group crew account](https://www.450thbg.com/real/crews/taylor.shtml)
 
 ## Loads used in the game
 
