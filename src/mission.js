@@ -33,7 +33,7 @@ const FORTRESS_CALLSIGNS = [
 ];
 const LIBERATOR_CALLSIGNS = [['war','War Goddess'],['ronnie','Ronnie']];
 const BOMB_LOADS = {B17G:12,B24J:8}; // Documented examples of 500 lb loads, not capacity limits.
-const DEMO_RULES = Object.freeze({waveInterval:25,enemyImpact:4,tapWindow:.12});
+const DEMO_RULES = Object.freeze({waveInterval:25,enemyImpact:4,tapWindow:.12,scoreAIKills:true});
 const CAMPAIGN_RULES = Object.freeze({waveInterval:20,enemyImpact:5,tapWindow:.09});
 const TRACER_AFTERGLOW = .14;
 const DRAG_AT_SEA_LEVEL = .00105;
@@ -502,7 +502,7 @@ class Mission {
     this.closeCombatRadio();
   }
 
-  advanceBombRun(dt) {
+  advanceBombRun(dt,announce) {
     const report=this.stageReport;
     if (report.ready) return;
     if (this.radio.length && this.time>=this.radioUntil) {
@@ -533,9 +533,10 @@ class Mission {
       report.nextRelease=this.time+.095;
       return;
     }
-    const [,name]=bomber.callsign;
+    const [callsign,name]=bomber.callsign;
     const type=bomber.key==='B24J'?'B-24':'B-17';
-    this.broadcast({en:`${type} ${name}, bombs away!`,pt:`${type} ${name}, bombas lançadas!`});
+    this.broadcast({en:`${type} ${name}, bombs away!`,pt:`${type} ${name}, bombas lançadas!`,
+      clips:announce?[`bomber-${callsign}`,'bombs-0']:[]});
     report.lastRelease=release;
     report.releasing=null;
     report.index++;
@@ -1233,9 +1234,10 @@ class Mission {
   }
 
   confirmKill(target,bullet,point) {
+    const scoresKill=bullet.human || this.rules.scoreAIKills;
     if (bullet.team==='player') this.kills++;
     else this.escortKills++;
-    this.killPoints+=KILL_POINTS_PER_WAVE*target.spawnWave;
+    if (scoresKill) this.killPoints+=KILL_POINTS_PER_WAVE*target.spawnWave;
     this.lastKillAt=this.time;
     this.effects.push({pos:point,age:0,color:1,large:true,vel:target.vel});
     this.sound.playExplosion(true);
@@ -1247,7 +1249,7 @@ class Mission {
     if (!series) {
       series={shooter,bursts:new Set(),model:target.key,count:0,bonus:0};
       this.killSeries.push(series);
-    } else {
+    } else if (scoresKill) {
       const bonus=MULTIKILL_POINTS_PER_WAVE*target.spawnWave;
       this.multikillPoints+=bonus;
       series.bonus+=bonus;
@@ -1427,7 +1429,7 @@ class Mission {
     this.time+=dt;
     this.shake=Math.max(0,this.shake-dt*2.1);
     if (this.stageReport) {
-      this.advanceBombRun(dt);
+      this.advanceBombRun(dt,auto);
       return;
     }
     this.updateFlight(dt);

@@ -761,7 +761,7 @@ CORE = r"""() => {
     check(wing.hp===96 && incoming.integrity===96,'enemy round hits '+wing.id);
   }
 
-  const points=new Mission(c,sounds,777);
+  const points=new Mission(c,sounds,777,CAMPAIGN_RULES);
   const firstEnemy=points.enemies[0];
   points.spawnWave();
   const secondEnemy=points.enemies.find(a=>a.spawnWave===2);
@@ -798,13 +798,13 @@ CORE = r"""() => {
     'nonlethal escort hit scales by wave');
   check(points.hitCall.label==='escortHit','escort hit uses a neutral caption');
   shot(secondEnemy,'escort');
-  check(secondEnemy.hp===0 && points.escortKills===1 && points.killPoints===300 &&
-    points.hitPoints===75 && points.lossPoints===300 && points.score===75,'score breakdown');
+  check(secondEnemy.hp===0 && points.escortKills===1 && points.killPoints===100 &&
+    points.hitPoints===75 && points.lossPoints===300 && points.score===-125,'escort kills do not score in the campaign');
   points.updateKillCalls(true);
   check(points.radio.filter(call=>call.kill).length===1,'escort kills never queue a voice call');
   check(points.radio.filter(call=>/escort|bomber/i.test(call.en)).every(call=>!call.clips?.length),
     'friendly contacts and losses stay caption-only');
-  const crewPoints=new Mission(c,sounds,91);
+  const crewPoints=new Mission(c,sounds,91,CAMPAIGN_RULES);
   crewPoints.crewRandom=()=>1;
   const crewEnemy=crewPoints.enemies[0];
   crewEnemy.pos=crewEnemy.previous=firstEnemy.pos;
@@ -823,9 +823,11 @@ CORE = r"""() => {
   check(crewPoints.hitCall.label==='crewHit','a crew round retains its authorship after a station handoff');
   landCrewRound();
   crewPoints.updateKillCalls(true);
+  check(crewEnemy.hp===0 && crewPoints.killPoints===0 && crewPoints.score===25,
+    'a crew round fired before a station handoff does not earn player kill points');
   check(!crewPoints.radio.some(call=>call.kill),'background crew kills remain silent after a station handoff');
 
-  const streak=new Mission(c,sounds,91);
+  const streak=new Mission(c,sounds,91,CAMPAIGN_RULES);
   streak.jamRandom=()=>1;
   streak.trigger(true);
   const firstRound=streak.bullets.at(-1);
@@ -1272,6 +1274,12 @@ CORE = r"""() => {
     jetPass.telemetry.enemyTracers>0,'the jet pair fires on one fast pass and exits');
   g.start(true);
   const demoCampaign=g.mission;
+  const demoBombCalls=[];
+  const demoBombCallDuration=4;
+  demoCampaign.sound={...sounds,radioCall(text,{clips}){
+    demoBombCalls.push({text,clips,time:demoCampaign.time});
+    return demoBombCallDuration;
+  }};
   demoCampaign.wave=10;
   demoCampaign.nextWave=0;
   const releasedLoads=new Set();
@@ -1286,6 +1294,11 @@ CORE = r"""() => {
   check(g.state==='hangar' && demoCampaign.stage===1 && demoCampaign.wave===10 &&
     releasedLoads.has('B17G:12') && releasedLoads.has('B24J:8'),
     'demo returns to hangar after every surviving bomber releases its load in wave ten');
+  check(demoBombCalls.length===demoCampaign.stageReport.bombers.length &&
+    demoBombCalls.every(({text,clips})=>text.endsWith('bombs away!') &&
+      clips[1]==='bombs-0' && clips.every(clip=>RADIO_VOICES[clip])) &&
+    demoCampaign.time>=demoBombCalls.at(-1).time+demoBombCallDuration,
+    'the demo plays every bombs-away call and waits for the last recording before returning to the hangar');
 
   const demo=new Mission(c,sounds,281), modes=new Set(), targets=new Set();
   let enemyTracers=0, escortTracers=0, concurrent=false;
@@ -1653,8 +1666,8 @@ CORE = r"""() => {
   g.mission=points;
   g.finish();
   const summary=$('go-stats').innerText;
-  check(summary.includes('PERDAS · ALA 1 · ESCOLTA 1') && summary.includes('ABATES +300 · ACERTOS +75') && summary.includes('PENALIDADES −300') &&
-    summary.includes('PONTOS 75'),'score breakdown on mission over');
+  check(summary.includes('PERDAS · ALA 1 · ESCOLTA 1') && summary.includes('ABATES +100 · ACERTOS +75') && summary.includes('PENALIDADES −300') &&
+    summary.includes('PONTOS -125'),'score breakdown on mission over');
   const far=aircraft('far','FW190',V.add(points.player.pos,[720,0,0]),0,135);
   far.hp=2; far.spawnWave=1;
   points.groups[0].members.push(far);
@@ -2048,13 +2061,14 @@ def main():
             {clips:['friendly-P51D-0','contact-nautical-port-high']},
             {clips:['friendly-SPITFIRE-1','contact-degrees-9-high']},
             {clips:['kill-3']}, {clips:['loss-bomber']}, {clips:['loss-escort']},
-            {clips:['multi-praise','multi-number-3','multi-bogeys','multi-burst']}
+            {clips:['multi-praise','multi-number-3','multi-bogeys','multi-burst']},
+            {clips:['bomber-nine','bombs-0']}
           ];
           const results=[];
           for (const call of config) results.push(await render(call,true),await render(call,false));
           return results;
         }""")
-        assert alarm == [True,False]*11, 'Embedded radio clips must work offline and follow VOICE'
+        assert alarm == [True,False]*12, 'Embedded radio clips must work offline and follow VOICE'
         print('Embedded radio playback, including multi-kills, rendered through the filter offline')
         assert not errors and not requests, (errors, requests)
         context.close()
